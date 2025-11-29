@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 export interface ElectronAPI {
   getActiveApp: () => Promise<any>;
   getApps: () => Promise<any[]>;
+  scanWindowsApps: () => Promise<{ success: boolean; count: number; message: string }>;
   getUsageStats: (startDate: string, endDate: string) => Promise<any[]>;
   updateAppCategory: (appId: string, category: string, subCategory?: string) => Promise<boolean>;
   batchUpdateAppCategory: (appIds: string[], category: string, subCategory?: string) => Promise<boolean>;
@@ -20,6 +21,7 @@ export interface ElectronAPI {
 contextBridge.exposeInMainWorld('electronAPI', {
   getActiveApp: () => ipcRenderer.invoke('get-active-app'),
   getApps: () => ipcRenderer.invoke('get-apps'),
+  scanWindowsApps: () => ipcRenderer.invoke('scan-windows-apps'),
   getUsageStats: (startDate: string, endDate: string) =>
     ipcRenderer.invoke('get-usage-stats', startDate, endDate),
   updateAppCategory: (appId: string, category: string, subCategory?: string) =>

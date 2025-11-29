@@ -20,8 +20,11 @@ import {
   InputLabel,
   Select,
   CircularProgress,
+  Alert,
+  Snackbar,
 } from '@mui/material';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import { useAppStore, App } from '../../stores/appStore';
 
 function AppList() {
@@ -31,9 +34,23 @@ function AppList() {
   const [selectedApp, setSelectedApp] = useState<App | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
+    open: false,
+    message: '',
+    severity: 'success',
+  });
 
   useEffect(() => {
     loadApps();
+    
+    // 调试：检查 electronAPI 是否可用
+    if (window.electronAPI) {
+      console.log('electronAPI available:', Object.keys(window.electronAPI));
+      console.log('scanWindowsApps available:', typeof window.electronAPI.scanWindowsApps);
+    } else {
+      console.warn('electronAPI not available');
+    }
   }, []);
 
   const loadApps = async () => {
@@ -76,7 +93,59 @@ function AppList() {
       if (success) {
         loadApps();
         setEditDialogOpen(false);
+        setSnackbar({ open: true, message: '分类更新成功', severity: 'success' });
+      } else {
+        setSnackbar({ open: true, message: '分类更新失败', severity: 'error' });
       }
+    }
+  };
+
+  const handleScanApps = async () => {
+    if (!window.electronAPI) {
+      setSnackbar({ 
+        open: true, 
+        message: 'Electron API 未初始化', 
+        severity: 'error' 
+      });
+      return;
+    }
+    
+    if (typeof window.electronAPI.scanWindowsApps !== 'function') {
+      setSnackbar({ 
+        open: true, 
+        message: 'scanWindowsApps API 不可用，请重启应用', 
+        severity: 'error' 
+      });
+      return;
+    }
+    
+    setScanning(true);
+    try {
+      const result = await window.electronAPI.scanWindowsApps();
+      if (result.success) {
+        setSnackbar({ 
+          open: true, 
+          message: result.message || `成功扫描 ${result.count} 个应用`, 
+          severity: 'success' 
+        });
+        // 重新加载应用列表
+        await loadApps();
+      } else {
+        setSnackbar({ 
+          open: true, 
+          message: result.message || '扫描失败', 
+          severity: 'error' 
+        });
+      }
+    } catch (error) {
+      console.error('Error scanning apps:', error);
+      setSnackbar({ 
+        open: true, 
+        message: `扫描失败: ${error}`, 
+        severity: 'error' 
+      });
+    } finally {
+      setScanning(false);
     }
   };
 
@@ -86,7 +155,22 @@ function AppList() {
       app.processName.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const categories = Array.from(new Set(apps.map((app) => app.category)));
+  // 预定义的分类列表
+  const predefinedCategories = [
+    'Games',
+    'Office',
+    'System',
+    'Development',
+    'Media',
+    'Education',
+    'Social',
+    'Browser',
+    'Other',
+  ];
+  
+  // 合并预定义分类和已有应用分类
+  const existingCategories = Array.from(new Set(apps.map((app) => app.category)));
+  const categories = Array.from(new Set([...predefinedCategories, ...existingCategories]));
 
   if (loading) {
     return (
@@ -98,9 +182,26 @@ function AppList() {
 
   return (
     <Box>
-      <Typography variant="h4" gutterBottom>
-        应用列表
-      </Typography>
+      <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+        <Typography variant="h4">
+          应用列表
+        </Typography>
+        <Button
+          variant="contained"
+          startIcon={<RefreshIcon />}
+          onClick={handleScanApps}
+          disabled={scanning}
+        >
+          {scanning ? '扫描中...' : '扫描 Windows 应用'}
+        </Button>
+      </Box>
+      
+      {apps.length === 0 && !loading && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          还没有应用数据。点击"扫描 Windows 应用"按钮来扫描系统中已安装的应用。
+        </Alert>
+      )}
+
       <Box sx={{ mb: 3, mt: 2 }}>
         <TextField
           fullWidth
@@ -173,6 +274,20 @@ function AppList() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <Snackbar
+        open={snackbar.open}
+        autoHideDuration={3000}
+        onClose={() => setSnackbar({ ...snackbar, open: false })}
+      >
+        <Alert 
+          onClose={() => setSnackbar({ ...snackbar, open: false })} 
+          severity={snackbar.severity}
+          sx={{ width: '100%' }}
+        >
+          {snackbar.message}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 }

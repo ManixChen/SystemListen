@@ -3,6 +3,7 @@ import path from 'path';
 import { AppMonitor } from './main/appMonitor';
 import { Database } from './main/database';
 import { AppLocker } from './main/appLocker';
+import { WindowsAppScanner } from './main/windowsAppScanner';
 
 // 错误处理
 process.on('uncaughtException', (error) => {
@@ -20,18 +21,34 @@ let mainWindow: BrowserWindow | null = null;
 let appMonitor: AppMonitor | null = null;
 let database: Database | null = null;
 let appLocker: AppLocker | null = null;
+let appScanner: WindowsAppScanner | null = null;
 
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
 function createWindow() {
   // 在开发和生产环境中，preload 都在 dist-electron/preload/preload.js
   // 但在开发环境中，__dirname 是 dist-electron，所以路径应该是相对于 __dirname
-  const preloadPath = isDev
+  let preloadPath = isDev
     ? path.join(__dirname, 'preload/preload.js')
     : path.join(app.getAppPath(), 'dist-electron/preload/preload.js');
   
   console.log('Preload path:', preloadPath);
-  console.log('Preload exists:', require('fs').existsSync(preloadPath));
+  const fs = require('fs');
+  const preloadExists = fs.existsSync(preloadPath);
+  console.log('Preload exists:', preloadExists);
+  
+  if (!preloadExists) {
+    console.error('Preload file not found at:', preloadPath);
+    // 尝试备用路径
+    const altPreloadPath = isDev
+      ? path.join(__dirname, 'preload/preload.js')
+      : path.join(app.getAppPath(), 'dist-electron/preload/preload.js');
+    console.log('Trying alternative path:', altPreloadPath);
+    if (fs.existsSync(altPreloadPath)) {
+      console.log('Using alternative preload path');
+      preloadPath = altPreloadPath;
+    }
+  }
   
   mainWindow = new BrowserWindow({
     width: 1200,
@@ -97,6 +114,10 @@ app.whenReady().then(async () => {
       return;
     }
     
+    // 初始化应用扫描器
+    console.log('Initializing app scanner...');
+    appScanner = new WindowsAppScanner(database);
+    
     // 初始化应用监控
     console.log('Initializing app monitor...');
     appMonitor = new AppMonitor(database);
@@ -107,6 +128,30 @@ app.whenReady().then(async () => {
 
     console.log('Creating window...');
     createWindow();
+
+    // 应用启动后自动扫描一次（如果数据库中没有应用）
+    console.log('Checking if initial scan is needed...');
+    const existingApps = await database.getApps();
+    if (existingApps.length === 0 && process.platform === 'win32' && appScanner) {
+      console.log('No apps found in database, starting initial scan...');
+      // 延迟扫描，避免阻塞窗口显示
+      setTimeout(async () => {
+        try {
+          if (appScanner) {
+            const count = await appScanner.scanAndSaveApps();
+            console.log(`Initial scan completed: ${count} apps found`);
+            // 通知渲染进程刷新应用列表
+            if (mainWindow) {
+              mainWindow.webContents.send('apps-updated', count);
+            }
+          }
+        } catch (error) {
+          console.error('Initial scan failed:', error);
+        }
+      }, 2000); // 延迟2秒，确保窗口已加载
+    } else {
+      console.log(`Found ${existingApps.length} existing apps in database, skipping initial scan`);
+    }
     console.log('=== SystemListen Started Successfully ===');
   } catch (error) {
     console.error('Failed to initialize app:', error);
@@ -151,6 +196,18 @@ function setupIpcHandlers() {
   ipcMain.handle('get-apps', async () => {
     if (!database) return [];
     return await database.getApps();
+  });
+
+  // 扫描 Windows 应用
+  ipcMain.handle('scan-windows-apps', async () => {
+    if (!appScanner) return { success: false, count: 0, message: 'App scanner not initialized' };
+    try {
+      const count = await appScanner.scanAndSaveApps();
+      return { success: true, count, message: `成功扫描并保存 ${count} 个应用` };
+    } catch (error) {
+      console.error('Error scanning apps:', error);
+      return { success: false, count: 0, message: `扫描失败: ${error}` };
+    }
   });
 
   // 获取应用使用统计

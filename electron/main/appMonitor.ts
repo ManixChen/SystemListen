@@ -18,13 +18,33 @@ export class AppMonitor {
   private currentApp: ActiveApp | null = null;
   private currentLogId: number | null = null;
   private monitoringIntervalMs: number = 3000; // 默认3秒
+  private activeWinAvailable: boolean = true; // 标记 active-win 是否可用
 
   constructor(database: Database) {
     this.database = database;
+    // 检查 active-win 是否可用
+    this.checkActiveWinAvailability();
     this.startMonitoring();
   }
 
+  private async checkActiveWinAvailability() {
+    try {
+      // 尝试导入 active-win，如果失败则标记为不可用
+      await activeWin();
+      this.activeWinAvailable = true;
+      console.log('active-win module is available');
+    } catch (error) {
+      this.activeWinAvailable = false;
+      console.warn('active-win module not available, monitoring will be disabled:', error);
+    }
+  }
+
   async getActiveApp(): Promise<ActiveApp | null> {
+    // 如果 active-win 不可用，直接返回 null
+    if (!this.activeWinAvailable) {
+      return null;
+    }
+
     try {
       const window = await activeWin();
       if (!window) {
@@ -102,27 +122,32 @@ export class AppMonitor {
 
   private startMonitoring() {
     this.monitoringInterval = setInterval(async () => {
-      const activeApp = await this.getActiveApp();
-      
-      if (activeApp) {
-        // 如果切换了应用，结束上一个记录
-        if (this.currentApp && this.currentApp.id !== activeApp.id) {
-          await this.endCurrentLog();
-        }
+      try {
+        const activeApp = await this.getActiveApp();
+        
+        if (activeApp) {
+          // 如果切换了应用，结束上一个记录
+          if (this.currentApp && this.currentApp.id !== activeApp.id) {
+            await this.endCurrentLog();
+          }
 
-        // 如果是新应用或首次启动，开始新记录
-        if (!this.currentApp || this.currentApp.id !== activeApp.id) {
-          await this.startNewLog(activeApp);
-        }
+          // 如果是新应用或首次启动，开始新记录
+          if (!this.currentApp || this.currentApp.id !== activeApp.id) {
+            await this.startNewLog(activeApp);
+          }
 
-        // 更新当前应用信息
-        this.currentApp = activeApp;
-      } else {
-        // 没有活动应用，结束当前记录
-        if (this.currentApp) {
-          await this.endCurrentLog();
-          this.currentApp = null;
+          // 更新当前应用信息
+          this.currentApp = activeApp;
+        } else {
+          // 没有活动应用，结束当前记录
+          if (this.currentApp) {
+            await this.endCurrentLog();
+            this.currentApp = null;
+          }
         }
+      } catch (error) {
+        // 忽略监控错误，避免中断监控循环
+        console.error('Error in monitoring loop:', error);
       }
     }, this.monitoringIntervalMs);
   }
