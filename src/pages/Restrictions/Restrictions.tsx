@@ -35,6 +35,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import HistoryIcon from '@mui/icons-material/History';
 import { useAppStore } from '../../stores/appStore';
+import { useAuthStore } from '../../stores/authStore';
 
 interface RestrictionStats {
   usageCount: number;
@@ -45,6 +46,7 @@ interface RestrictionStats {
 
 function Restrictions() {
   const { apps } = useAppStore();
+  const { hasPermission } = useAuthStore();
   const [rules, setRules] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [statsLoading, setStatsLoading] = useState<{ [key: number]: boolean }>({});
@@ -258,13 +260,15 @@ function Restrictions() {
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h4">应用限制管理</Typography>
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={handleAdd}
-        >
-          添加限制规则
-        </Button>
+        {hasPermission('edit') && (
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={handleAdd}
+          >
+            添加限制规则
+          </Button>
+        )}
       </Box>
 
       {rules.length === 0 ? (
@@ -317,20 +321,24 @@ function Restrictions() {
                             <HistoryIcon />
                           </IconButton>
                         )}
-                        <IconButton
-                          size="small"
-                          onClick={() => handleEdit(rule)}
-                          color="primary"
-                        >
-                          <EditIcon />
-                        </IconButton>
-                        <IconButton
-                          size="small"
-                          onClick={() => handleDelete(rule.id!)}
-                          color="error"
-                        >
-                          <DeleteIcon />
-                        </IconButton>
+                        {hasPermission('edit') && (
+                          <>
+                            <IconButton
+                              size="small"
+                              onClick={() => handleEdit(rule)}
+                              color="primary"
+                            >
+                              <EditIcon />
+                            </IconButton>
+                            <IconButton
+                              size="small"
+                              onClick={() => handleDelete(rule.id!)}
+                              color="error"
+                            >
+                              <DeleteIcon />
+                            </IconButton>
+                          </>
+                        )}
                       </Box>
                     </Box>
 

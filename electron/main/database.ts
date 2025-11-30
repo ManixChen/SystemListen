@@ -46,6 +46,22 @@ export interface RestrictionRule {
   updatedAt?: number;
 }
 
+export interface User {
+  id: number;
+  username: string;
+  password: string; // 存储加密后的密码
+  role: 'super_admin' | 'operator'; // 超管或操作员
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PasswordHistory {
+  id: number;
+  userId: number;
+  password: string; // 存储加密后的密码
+  createdAt: number;
+}
+
 export class Database {
   private db: SqlJsDatabase | null = null;
   private dbPath: string;
@@ -286,7 +302,86 @@ export class Database {
       CREATE INDEX IF NOT EXISTS idx_restriction_rules_category ON restriction_rules(category);
     `);
 
+    // 用户表
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE,
+        password TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'operator',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+
+    this.db.run(`
+      CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+    `);
+
+    // 密码历史表
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS password_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        password TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+    `);
+
+    this.db.run(`
+      CREATE INDEX IF NOT EXISTS idx_password_history_user_id ON password_history(user_id);
+    `);
+
+    // 初始化默认管理员账号（如果不存在）
+    this.initDefaultAdmin();
+
     this.save();
+  }
+
+  /**
+   * 初始化默认管理员账号
+   */
+  private initDefaultAdmin() {
+    if (!this.db) return;
+
+    try {
+      const stmt = this.db.prepare('SELECT COUNT(*) as count FROM users WHERE username = ?');
+      stmt.bind(['root']);
+      if (stmt.step()) {
+        const row = stmt.getAsObject() as any;
+        if (row.count === 0) {
+          // 创建默认管理员账号
+          const crypto = require('crypto');
+          const defaultPassword = '20251130';
+          const hashedPassword = crypto.createHash('sha256').update(defaultPassword).digest('hex');
+          
+          const now = Date.now();
+          const insertStmt = this.db.prepare(`
+            INSERT INTO users (username, password, role, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+          `);
+          insertStmt.run(['root', hashedPassword, 'super_admin', now, now]);
+          insertStmt.free();
+          
+          // 保存初始密码到历史记录
+          const historyStmt = this.db.prepare(`
+            INSERT INTO password_history (user_id, password, created_at)
+            VALUES (?, ?, ?)
+          `);
+          const userId = this.db.exec('SELECT last_insert_rowid() as id')[0]?.values[0]?.[0] as number;
+          if (userId) {
+            historyStmt.run([userId, hashedPassword, now]);
+          }
+          historyStmt.free();
+          
+          console.log('Default admin account created: root / 20251130');
+        }
+      }
+      stmt.free();
+    } catch (error) {
+      console.error('Error initializing default admin:', error);
+    }
   }
 
   // 应用相关方法
@@ -1168,7 +1263,343 @@ export class Database {
         }
       }
 
-      close() {
+  // ==================== 用户管理方法 ====================
+
+  /**
+   * 验证用户登录
+   */
+  async verifyUser(username: string, password: string): Promise<User | null> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return null;
+
+      const crypto = require('crypto');
+      const hashedPassword = crypto.createHash('sha256').update(password).digest('hex');
+
+      const stmt = this.db.prepare('SELECT * FROM users WHERE username = ? AND password = ?');
+      stmt.bind([username, hashedPassword]);
+      
+      if (stmt.step()) {
+        const row = stmt.getAsObject() as any;
+        return {
+          id: row.id,
+          username: row.username,
+          password: row.password,
+          role: row.role as 'super_admin' | 'operator',
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        };
+      }
+      stmt.free();
+      return null;
+    } catch (error) {
+      console.error('Error verifying user:', error);
+      return null;
+    }
+  }
+
+  /**
+   * 获取所有用户
+   */
+  async getUsers(): Promise<User[]> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return [];
+
+      const stmt = this.db.prepare('SELECT * FROM users ORDER BY created_at DESC');
+      const users: User[] = [];
+
+      while (stmt.step()) {
+        const row = stmt.getAsObject() as any;
+        users.push({
+          id: row.id,
+          username: row.username,
+          password: row.password,
+          role: row.role as 'super_admin' | 'operator',
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        });
+      }
+      stmt.free();
+      return users;
+    } catch (error) {
+      console.error('Error getting users:', error);
+      return [];
+    }
+  }
+
+  /**
+   * 根据ID获取用户
+   */
+  async getUserById(id: number): Promise<User | null> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return null;
+
+      const stmt = this.db.prepare('SELECT * FROM users WHERE id = ?');
+      stmt.bind([id]);
+      
+      if (stmt.step()) {
+        const row = stmt.getAsObject() as any;
+        return {
+          id: row.id,
+          username: row.username,
+          password: row.password,
+          role: row.role as 'super_admin' | 'operator',
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        };
+      }
+      stmt.free();
+      return null;
+    } catch (error) {
+      console.error('Error getting user by id:', error);
+      return null;
+    }
+  }
+
+  /**
+   * 根据用户名获取用户
+   */
+  async getUserByUsername(username: string): Promise<User | null> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return null;
+
+      const stmt = this.db.prepare('SELECT * FROM users WHERE username = ?');
+      stmt.bind([username]);
+      
+      if (stmt.step()) {
+        const row = stmt.getAsObject() as any;
+        return {
+          id: row.id,
+          username: row.username,
+          password: row.password,
+          role: row.role as 'super_admin' | 'operator',
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        };
+      }
+      stmt.free();
+      return null;
+    } catch (error) {
+      console.error('Error getting user by username:', error);
+      return null;
+    }
+  }
+
+  /**
+   * 创建用户
+   */
+  async createUser(username: string, password: string, role: 'super_admin' | 'operator'): Promise<number | null> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return null;
+
+      // 检查用户名是否已存在
+      const existing = await this.getUserByUsername(username);
+      if (existing) {
+        throw new Error('Username already exists');
+      }
+
+      const crypto = require('crypto');
+      const hashedPassword = crypto.createHash('sha256').update(password).digest('hex');
+      const now = Date.now();
+
+      const stmt = this.db.prepare(`
+        INSERT INTO users (username, password, role, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+      `);
+      stmt.run([username, hashedPassword, role, now, now]);
+      stmt.free();
+
+      // 获取新创建的用户ID
+      const userIdStmt = this.db.prepare('SELECT last_insert_rowid() as id');
+      userIdStmt.step();
+      const userId = (userIdStmt.getAsObject() as any).id as number;
+      userIdStmt.free();
+
+      // 保存密码到历史记录
+      await this.addPasswordHistory(userId, hashedPassword);
+
+      this.save();
+      return userId;
+    } catch (error) {
+      console.error('Error creating user:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * 更新用户密码
+   */
+  async updateUserPassword(userId: number, newPassword: string): Promise<boolean> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return false;
+
+      // 检查新密码是否为最近5次使用过的密码
+      const isInHistory = await this.isPasswordInHistory(userId, newPassword);
+      if (isInHistory) {
+        throw new Error('新密码不能是最近5次使用过的密码');
+      }
+
+      const crypto = require('crypto');
+      const hashedPassword = crypto.createHash('sha256').update(newPassword).digest('hex');
+      const now = Date.now();
+
+      const stmt = this.db.prepare(`
+        UPDATE users SET password = ?, updated_at = ? WHERE id = ?
+      `);
+      stmt.run([hashedPassword, now, userId]);
+      stmt.free();
+
+      // 保存新密码到历史记录
+      await this.addPasswordHistory(userId, hashedPassword);
+
+      this.save();
+      return true;
+    } catch (error) {
+      console.error('Error updating user password:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * 更新用户角色
+   */
+  async updateUserRole(userId: number, role: 'super_admin' | 'operator'): Promise<boolean> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return false;
+
+      const now = Date.now();
+      const stmt = this.db.prepare(`
+        UPDATE users SET role = ?, updated_at = ? WHERE id = ?
+      `);
+      stmt.run([role, now, userId]);
+      stmt.free();
+
+      this.save();
+      return true;
+    } catch (error) {
+      console.error('Error updating user role:', error);
+      return false;
+    }
+  }
+
+  /**
+   * 删除用户
+   */
+  async deleteUser(userId: number): Promise<boolean> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return false;
+
+      // 不能删除root用户
+      const user = await this.getUserById(userId);
+      if (user && user.username === 'root') {
+        throw new Error('Cannot delete root user');
+      }
+
+      const stmt = this.db.prepare('DELETE FROM users WHERE id = ?');
+      stmt.run([userId]);
+      stmt.free();
+
+      this.save();
+      return true;
+    } catch (error) {
+      console.error('Error deleting user:', error);
+      return false;
+    }
+  }
+
+  /**
+   * 添加密码历史记录
+   */
+  async addPasswordHistory(userId: number, password: string): Promise<void> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return;
+
+      const now = Date.now();
+      const stmt = this.db.prepare(`
+        INSERT INTO password_history (user_id, password, created_at)
+        VALUES (?, ?, ?)
+      `);
+      stmt.run([userId, password, now]);
+      stmt.free();
+
+      // 只保留最近5次密码记录
+      const deleteStmt = this.db.prepare(`
+        DELETE FROM password_history
+        WHERE user_id = ? AND id NOT IN (
+          SELECT id FROM password_history
+          WHERE user_id = ?
+          ORDER BY created_at DESC
+          LIMIT 5
+        )
+      `);
+      deleteStmt.run([userId, userId]);
+      deleteStmt.free();
+
+      this.save();
+    } catch (error) {
+      console.error('Error adding password history:', error);
+    }
+  }
+
+  /**
+   * 获取用户最近5次密码历史
+   */
+  async getPasswordHistory(userId: number): Promise<PasswordHistory[]> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return [];
+
+      const stmt = this.db.prepare(`
+        SELECT * FROM password_history
+        WHERE user_id = ?
+        ORDER BY created_at DESC
+        LIMIT 5
+      `);
+      stmt.bind([userId]);
+      const history: PasswordHistory[] = [];
+
+      while (stmt.step()) {
+        const row = stmt.getAsObject() as any;
+        history.push({
+          id: row.id,
+          userId: row.user_id,
+          password: row.password,
+          createdAt: row.created_at,
+        });
+      }
+      stmt.free();
+      return history;
+    } catch (error) {
+      console.error('Error getting password history:', error);
+      return [];
+    }
+  }
+
+  /**
+   * 验证密码是否为最近5次使用过的密码
+   */
+  async isPasswordInHistory(userId: number, password: string): Promise<boolean> {
+    try {
+      const history = await this.getPasswordHistory(userId);
+      const crypto = require('crypto');
+      const hashedPassword = crypto.createHash('sha256').update(password).digest('hex');
+      
+      return history.some(h => h.password === hashedPassword);
+    } catch (error) {
+      console.error('Error checking password history:', error);
+      return false;
+    }
+  }
+
+  close() {
     if (this.db) {
       this.save();
       this.db.close();

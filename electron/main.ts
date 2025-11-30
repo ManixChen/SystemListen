@@ -350,13 +350,92 @@ function setupIpcHandlers() {
   // 解锁应用
   ipcMain.handle('unlock-app', async (_, appId: string, username: string, password: string) => {
     // 验证密码
-    if (username === 'root' && password === '20251130') {
-      if (appLocker) {
-        await (appLocker as any).unlockApp(appId);
+    if (database) {
+      const user = await database.verifyUser(username, password);
+      if (user) {
+        if (appLocker) {
+          await (appLocker as any).unlockApp(appId);
+        }
+        return true;
       }
-      return true;
     }
     return false;
+  });
+
+  // ==================== 用户管理 IPC 处理器 ====================
+
+  // 用户登录
+  ipcMain.handle('user-login', async (_, username: string, password: string) => {
+    if (!database) return { success: false, message: 'Database not initialized' };
+    try {
+      const user = await database.verifyUser(username, password);
+      if (user) {
+        return { success: true, user: { id: user.id, username: user.username, role: user.role } };
+      }
+      return { success: false, message: 'Invalid username or password' };
+    } catch (error) {
+      console.error('Error during login:', error);
+      return { success: false, message: 'Login failed' };
+    }
+  });
+
+  // 获取所有用户
+  ipcMain.handle('get-users', async () => {
+    if (!database) return [];
+    return await database.getUsers();
+  });
+
+  // 创建用户
+  ipcMain.handle('create-user', async (_, username: string, password: string, role: 'super_admin' | 'operator') => {
+    if (!database) return { success: false, message: 'Database not initialized' };
+    try {
+      const userId = await database.createUser(username, password, role);
+      if (userId) {
+        return { success: true, userId };
+      }
+      return { success: false, message: 'Failed to create user' };
+    } catch (error: any) {
+      return { success: false, message: error.message || 'Failed to create user' };
+    }
+  });
+
+  // 更新用户密码
+  ipcMain.handle('update-user-password', async (_, userId: number, newPassword: string) => {
+    if (!database) return { success: false, message: 'Database not initialized' };
+    try {
+      const success = await database.updateUserPassword(userId, newPassword);
+      return { success, message: success ? 'Password updated successfully' : 'Failed to update password' };
+    } catch (error: any) {
+      return { success: false, message: error.message || 'Failed to update password' };
+    }
+  });
+
+  // 更新用户角色
+  ipcMain.handle('update-user-role', async (_, userId: number, role: 'super_admin' | 'operator') => {
+    if (!database) return { success: false, message: 'Database not initialized' };
+    try {
+      const success = await database.updateUserRole(userId, role);
+      return { success, message: success ? 'Role updated successfully' : 'Failed to update role' };
+    } catch (error: any) {
+      return { success: false, message: error.message || 'Failed to update role' };
+    }
+  });
+
+  // 删除用户
+  ipcMain.handle('delete-user', async (_, userId: number) => {
+    if (!database) return { success: false, message: 'Database not initialized' };
+    try {
+      const success = await database.deleteUser(userId);
+      return { success, message: success ? 'User deleted successfully' : 'Failed to delete user' };
+    } catch (error: any) {
+      return { success: false, message: error.message || 'Failed to delete user' };
+    }
+  });
+
+  // 获取密码历史
+  ipcMain.handle('get-password-history', async (_, userId: number) => {
+    if (!database) return [];
+    return await database.getPasswordHistory(userId);
   });
 
       // 获取应用使用趋势

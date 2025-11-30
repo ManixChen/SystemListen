@@ -7,6 +7,7 @@ import Statistics from '../pages/Statistics/Statistics';
 import Categories from '../pages/Categories/Categories';
 import Restrictions from '../pages/Restrictions/Restrictions';
 import Settings from '../pages/Settings/Settings';
+import UserManagement from '../pages/UserManagement/UserManagement';
 
 function AppRouter() {
   return (
@@ -19,6 +20,7 @@ function AppRouter() {
         <Route path="/categories" element={<Categories />} />
         <Route path="/restrictions" element={<Restrictions />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/users" element={<UserManagement />} />
       </Routes>
     </Layout>
   );

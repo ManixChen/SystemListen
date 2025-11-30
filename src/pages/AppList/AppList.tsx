@@ -7,7 +7,6 @@ import {
   CardContent,
   Grid,
   Chip,
-  Avatar,
   IconButton,
   Menu,
   MenuItem,
@@ -40,11 +39,13 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import ViewModuleIcon from '@mui/icons-material/ViewModule';
 import ViewListIcon from '@mui/icons-material/ViewList';
 import { useAppStore, App } from '../../stores/appStore';
+import { useAuthStore } from '../../stores/authStore';
 
 type ViewMode = 'grid' | 'list';
 
 function AppList() {
   const { apps, setApps, loading, setLoading } = useAppStore();
+  const { hasPermission } = useAuthStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [selectedApp, setSelectedApp] = useState<App | null>(null);
@@ -53,6 +54,7 @@ function AppList() {
   const [selectedCategory, setSelectedCategory] = useState('');
   const [scanning, setScanning] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [selectedLetter, setSelectedLetter] = useState<string | null>(null);
   const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
     open: false,
     message: '',
@@ -224,10 +226,54 @@ function AppList() {
     }
   };
 
-  const filteredApps = apps.filter(
+  // 获取应用名称的首字母（支持中文和英文）
+  const getFirstLetter = (name: string): string => {
+    const firstChar = name.trim().charAt(0).toUpperCase();
+    // 如果是英文字母，返回字母
+    if (/[A-Z]/.test(firstChar)) {
+      return firstChar;
+    }
+    // 如果是中文字符，使用拼音首字母（简化处理，使用Unicode范围判断）
+    if (/[\u4e00-\u9fa5]/.test(firstChar)) {
+      // 这里简化处理，实际可以使用拼音库
+      // 暂时返回"#"作为中文的标识
+      return '#';
+    }
+    // 其他字符返回"#"
+    return '#';
+  };
+
+  // 生成字母索引列表（A-Z + #）
+  const alphabetIndex = ['#', ...Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i))];
+
+  // 先按搜索条件过滤
+  const searchFilteredApps = apps.filter(
     (app) =>
       app.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       app.processName.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  // 按字母分组应用（基于搜索过滤后的结果）
+  const appsByLetter = searchFilteredApps.reduce((acc, app) => {
+    const letter = getFirstLetter(app.name);
+    if (!acc[letter]) {
+      acc[letter] = [];
+    }
+    acc[letter].push(app);
+    return acc;
+  }, {} as Record<string, App[]>);
+
+  // 最终过滤应用（支持字母筛选）
+  const filteredApps = searchFilteredApps.filter(
+    (app) => {
+      // 如果选择了字母，只显示该字母开头的应用
+      if (selectedLetter) {
+        const firstLetter = getFirstLetter(app.name);
+        return firstLetter === selectedLetter;
+      }
+      
+      return true;
+    }
   );
 
   // 预定义的分类列表
@@ -302,34 +348,121 @@ function AppList() {
           label="搜索应用"
           variant="outlined"
           value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
+          onChange={(e) => {
+            setSearchTerm(e.target.value);
+            // 搜索时清除字母筛选
+            if (e.target.value) {
+              setSelectedLetter(null);
+            }
+          }}
           sx={{ maxWidth: 400 }}
         />
       </Box>
 
-      {viewMode === 'grid' ? (
+      <Box display="flex" gap={2}>
+        {/* 字母索引侧边栏 */}
+        <Box
+          sx={{
+            width: 40,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 0.5,
+            position: 'sticky',
+            top: 80,
+            height: 'fit-content',
+            maxHeight: 'calc(100vh - 120px)',
+            overflowY: 'auto',
+            '&::-webkit-scrollbar': {
+              width: '4px',
+            },
+            '&::-webkit-scrollbar-thumb': {
+              backgroundColor: 'rgba(0,0,0,0.2)',
+              borderRadius: '2px',
+            },
+          }}
+        >
+          {alphabetIndex.map((letter) => {
+            const hasApps = appsByLetter[letter] && appsByLetter[letter].length > 0;
+            return (
+              <Button
+                key={letter}
+                onClick={() => {
+                  if (hasApps) {
+                    setSelectedLetter(selectedLetter === letter ? null : letter);
+                    setSearchTerm(''); // 选择字母时清除搜索
+                  }
+                }}
+                sx={{
+                  minWidth: 32,
+                  width: 32,
+                  height: 32,
+                  padding: 0,
+                  fontSize: '0.75rem',
+                  fontWeight: selectedLetter === letter ? 'bold' : 'normal',
+                  color: selectedLetter === letter ? 'primary.main' : hasApps ? 'text.primary' : 'text.disabled',
+                  backgroundColor: selectedLetter === letter ? 'action.selected' : 'transparent',
+                  '&:hover': {
+                    backgroundColor: hasApps ? 'action.hover' : 'transparent',
+                  },
+                  cursor: hasApps ? 'pointer' : 'default',
+                }}
+                disabled={!hasApps}
+              >
+                {letter}
+              </Button>
+            );
+          })}
+        </Box>
+
+        {/* 应用列表 */}
+        <Box flex={1}>
+          {viewMode === 'grid' ? (
         <Grid container spacing={2}>
           {filteredApps.map((app) => (
             <Grid item xs={12} sm={6} md={4} key={app.id}>
               <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
                 <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 140 }}>
-                  <Box display="flex" alignItems="center" justifyContent="space-between" flex={1}>
-                    <Box display="flex" alignItems="center" flex={1}>
-                      <Avatar sx={{ mr: 2, bgcolor: 'primary.main' }}>
-                        {app.name.charAt(0).toUpperCase()}
-                      </Avatar>
-                      <Box flex={1}>
-                        <Typography variant="h6" noWrap>{app.name}</Typography>
-                        <Typography variant="body2" color="textSecondary" noWrap>
+                  <Box display="flex" alignItems="flex-start" justifyContent="space-between" flex={1}>
+                    <Box display="flex" flexDirection="column" flex={1} minWidth={0}>
+                      <Tooltip title={app.name} arrow>
+                        <Typography 
+                          variant="h6" 
+                          sx={{ 
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            wordBreak: 'break-word',
+                            mb: 0.5,
+                          }}
+                        >
+                          {app.name}
+                        </Typography>
+                      </Tooltip>
+                      <Tooltip title={app.processName} arrow>
+                        <Typography 
+                          variant="body2" 
+                          color="textSecondary"
+                          sx={{
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 1,
+                            WebkitBoxOrient: 'vertical',
+                            mb: 1,
+                          }}
+                        >
                           {app.processName}
                         </Typography>
-                        <Chip
-                          label={app.category}
-                          size="small"
-                          sx={{ mt: 1 }}
-                          color={app.category === 'Games' ? 'error' : 'default'}
-                        />
-                      </Box>
+                      </Tooltip>
+                      <Chip
+                        label={app.category}
+                        size="small"
+                        sx={{ width: 'fit-content' }}
+                        color={app.category === 'Games' ? 'error' : 'default'}
+                      />
                     </Box>
                     <Box display="flex" flexDirection="column" gap={0.5}>
                       <Tooltip title="打开应用">
@@ -369,17 +502,38 @@ function AppList() {
               {filteredApps.map((app) => (
                 <TableRow key={app.id} hover>
                   <TableCell>
-                    <Box display="flex" alignItems="center" gap={1}>
-                      <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main' }}>
-                        {app.name.charAt(0).toUpperCase()}
-                      </Avatar>
-                      <Typography variant="body1">{app.name}</Typography>
-                    </Box>
+                    <Tooltip title={app.name} arrow>
+                      <Typography 
+                        variant="body1"
+                        sx={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical',
+                          wordBreak: 'break-word',
+                          maxWidth: 300,
+                        }}
+                      >
+                        {app.name}
+                      </Typography>
+                    </Tooltip>
                   </TableCell>
                   <TableCell>
-                    <Typography variant="body2" color="textSecondary">
-                      {app.processName}
-                    </Typography>
+                    <Tooltip title={app.processName} arrow>
+                      <Typography 
+                        variant="body2" 
+                        color="textSecondary"
+                        sx={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          maxWidth: 200,
+                        }}
+                      >
+                        {app.processName}
+                      </Typography>
+                    </Tooltip>
                   </TableCell>
                   <TableCell>
                     <Chip
@@ -413,13 +567,19 @@ function AppList() {
           </Table>
         </TableContainer>
       )}
+        </Box>
+      </Box>
 
       <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleMenuClose}>
-        <MenuItem onClick={handleEditCategory}>编辑分类</MenuItem>
-        <MenuItem onClick={handleDeleteApp} sx={{ color: 'error.main' }}>
-          <DeleteIcon sx={{ mr: 1, fontSize: 20 }} />
-          删除应用
-        </MenuItem>
+        {hasPermission('edit') && (
+          <>
+            <MenuItem onClick={handleEditCategory}>编辑分类</MenuItem>
+            <MenuItem onClick={handleDeleteApp} sx={{ color: 'error.main' }}>
+              <DeleteIcon sx={{ mr: 1, fontSize: 20 }} />
+              删除应用
+            </MenuItem>
+          </>
+        )}
       </Menu>
 
       <Dialog open={editDialogOpen} onClose={() => setEditDialogOpen(false)}>

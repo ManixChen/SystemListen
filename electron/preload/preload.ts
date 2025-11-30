@@ -24,6 +24,13 @@ export interface ElectronAPI {
   deleteApp: (appId: string) => Promise<{ success: boolean; message: string }>;
   getAppUsageLogs: (appId: string, limit?: number) => Promise<any[]>;
   unlockApp: (appId: string, username: string, password: string) => Promise<boolean>;
+  userLogin: (username: string, password: string) => Promise<{ success: boolean; user?: any; message?: string }>;
+  getUsers: () => Promise<any[]>;
+  createUser: (username: string, password: string, role: 'super_admin' | 'operator') => Promise<{ success: boolean; userId?: number; message?: string }>;
+  updateUserPassword: (userId: number, newPassword: string) => Promise<{ success: boolean; message?: string }>;
+  updateUserRole: (userId: number, role: 'super_admin' | 'operator') => Promise<{ success: boolean; message?: string }>;
+  deleteUser: (userId: number) => Promise<{ success: boolean; message?: string }>;
+  getPasswordHistory: (userId: number) => Promise<any[]>;
 }
 
 // 暴露 API 到渲染进程
@@ -43,17 +50,28 @@ const electronAPI = {
   deleteRestrictionRule: (ruleId: number) => ipcRenderer.invoke('delete-restriction-rule', ruleId),
   lockApp: (appId: string) => ipcRenderer.invoke('lock-app', appId),
   getTodayUsage: (appId?: string) => ipcRenderer.invoke('get-today-usage', appId),
-  getUsageTrend: (days: number) => ipcRenderer.invoke('get-usage-trend', days),
+      getUsageTrend: (days: number) => ipcRenderer.invoke('get-usage-trend', days),
   getAppRestrictionStats: (appId: string, ruleId: number) => ipcRenderer.invoke('get-app-restriction-stats', appId, ruleId),
   getCategoryRestrictionStats: (category: string, ruleId: number) => ipcRenderer.invoke('get-category-restriction-stats', category, ruleId),
-  getProcesses: () => ipcRenderer.invoke('get-processes'),
-  cleanDuplicateApps: () => ipcRenderer.invoke('clean-duplicate-apps'),
-  clearAllApps: () => ipcRenderer.invoke('clear-all-apps'),
-  launchApp: (appId: string) => ipcRenderer.invoke('launch-app', appId),
-  deleteApp: (appId: string) => ipcRenderer.invoke('delete-app', appId),
+      getProcesses: () => ipcRenderer.invoke('get-processes'),
+      cleanDuplicateApps: () => ipcRenderer.invoke('clean-duplicate-apps'),
+      clearAllApps: () => ipcRenderer.invoke('clear-all-apps'),
+      launchApp: (appId: string) => ipcRenderer.invoke('launch-app', appId),
+      deleteApp: (appId: string) => ipcRenderer.invoke('delete-app', appId),
   getAppUsageLogs: (appId: string, limit?: number) => ipcRenderer.invoke('get-app-usage-logs', appId, limit),
   unlockApp: (appId: string, username: string, password: string) => 
     ipcRenderer.invoke('unlock-app', appId, username, password),
+  userLogin: (username: string, password: string) =>
+    ipcRenderer.invoke('user-login', username, password),
+  getUsers: () => ipcRenderer.invoke('get-users'),
+  createUser: (username: string, password: string, role: 'super_admin' | 'operator') =>
+    ipcRenderer.invoke('create-user', username, password, role),
+  updateUserPassword: (userId: number, newPassword: string) =>
+    ipcRenderer.invoke('update-user-password', userId, newPassword),
+  updateUserRole: (userId: number, role: 'super_admin' | 'operator') =>
+    ipcRenderer.invoke('update-user-role', userId, role),
+  deleteUser: (userId: number) => ipcRenderer.invoke('delete-user', userId),
+  getPasswordHistory: (userId: number) => ipcRenderer.invoke('get-password-history', userId),
 } as ElectronAPI;
 
 contextBridge.exposeInMainWorld('electronAPI', electronAPI);
