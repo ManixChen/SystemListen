@@ -62,6 +62,16 @@ export interface PasswordHistory {
   createdAt: number;
 }
 
+export interface UserActivityLog {
+  id: number;
+  userId: number;
+  username: string;
+  action: string; // 操作类型：login, logout, create_user, update_user, delete_user, change_password, etc.
+  details?: string; // 操作详情
+  ipAddress?: string; // IP地址（可选）
+  createdAt: number;
+}
+
 export class Database {
   private db: SqlJsDatabase | null = null;
   private dbPath: string;
@@ -331,6 +341,28 @@ export class Database {
 
     this.db.run(`
       CREATE INDEX IF NOT EXISTS idx_password_history_user_id ON password_history(user_id);
+    `);
+
+    // 用户操作日志表
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS user_activity_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        username TEXT NOT NULL,
+        action TEXT NOT NULL,
+        details TEXT,
+        ip_address TEXT,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+    `);
+
+    this.db.run(`
+      CREATE INDEX IF NOT EXISTS idx_user_activity_logs_user_id ON user_activity_logs(user_id);
+    `);
+
+    this.db.run(`
+      CREATE INDEX IF NOT EXISTS idx_user_activity_logs_created_at ON user_activity_logs(created_at);
     `);
 
     // 初始化默认管理员账号（如果不存在）
@@ -1596,6 +1628,104 @@ export class Database {
     } catch (error) {
       console.error('Error checking password history:', error);
       return false;
+    }
+  }
+
+  // ==================== 用户操作日志方法 ====================
+
+  /**
+   * 添加用户操作日志
+   */
+  async addUserActivityLog(
+    userId: number,
+    username: string,
+    action: string,
+    details?: string,
+    ipAddress?: string
+  ): Promise<number | null> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return null;
+
+      const now = Date.now();
+      const stmt = this.db.prepare(`
+        INSERT INTO user_activity_logs (user_id, username, action, details, ip_address, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `);
+      stmt.run([userId, username, action, details || null, ipAddress || null, now]);
+      stmt.free();
+
+      // 只保留最近1000条日志
+      const deleteStmt = this.db.prepare(`
+        DELETE FROM user_activity_logs
+        WHERE id NOT IN (
+          SELECT id FROM user_activity_logs
+          ORDER BY created_at DESC
+          LIMIT 1000
+        )
+      `);
+      deleteStmt.run();
+      deleteStmt.free();
+
+      this.save();
+
+      // 获取新创建的日志ID
+      const idStmt = this.db.prepare('SELECT last_insert_rowid() as id');
+      idStmt.step();
+      const logId = (idStmt.getAsObject() as any).id as number;
+      idStmt.free();
+
+      return logId;
+    } catch (error) {
+      console.error('Error adding user activity log:', error);
+      return null;
+    }
+  }
+
+  /**
+   * 获取用户操作日志
+   */
+  async getUserActivityLogs(limit: number = 50, userId?: number): Promise<UserActivityLog[]> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return [];
+
+      let stmt;
+      if (userId) {
+        stmt = this.db.prepare(`
+          SELECT * FROM user_activity_logs
+          WHERE user_id = ?
+          ORDER BY created_at DESC
+          LIMIT ?
+        `);
+        stmt.bind([userId, limit]);
+      } else {
+        stmt = this.db.prepare(`
+          SELECT * FROM user_activity_logs
+          ORDER BY created_at DESC
+          LIMIT ?
+        `);
+        stmt.bind([limit]);
+      }
+
+      const logs: UserActivityLog[] = [];
+      while (stmt.step()) {
+        const row = stmt.getAsObject() as any;
+        logs.push({
+          id: row.id,
+          userId: row.user_id,
+          username: row.username,
+          action: row.action,
+          details: row.details,
+          ipAddress: row.ip_address,
+          createdAt: row.created_at,
+        });
+      }
+      stmt.free();
+      return logs;
+    } catch (error) {
+      console.error('Error getting user activity logs:', error);
+      return [];
     }
   }
 

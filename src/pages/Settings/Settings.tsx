@@ -64,7 +64,7 @@ function Settings() {
 
     try {
       if (user && window.electronAPI && window.electronAPI.updateUserPassword) {
-        const result = await window.electronAPI.updateUserPassword(user.id, passwordData.newPassword);
+        const result = await window.electronAPI.updateUserPassword(user.id, passwordData.newPassword, user.id);
         if (result.success) {
           showSnackbar('密码修改成功', 'success');
           setPasswordDialogOpen(false);

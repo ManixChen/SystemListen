@@ -122,8 +122,8 @@ function UserManagement() {
     try {
       if (selectedUser) {
         // 更新用户角色
-        if (window.electronAPI && window.electronAPI.updateUserRole) {
-          const result = await window.electronAPI.updateUserRole(selectedUser.id, formData.role);
+        if (window.electronAPI && window.electronAPI.updateUserRole && currentUser) {
+          const result = await window.electronAPI.updateUserRole(selectedUser.id, formData.role, currentUser.id);
           if (result.success) {
             showSnackbar('用户角色更新成功', 'success');
             loadUsers();
@@ -134,8 +134,8 @@ function UserManagement() {
         }
       } else {
         // 创建新用户
-        if (window.electronAPI && window.electronAPI.createUser) {
-          const result = await window.electronAPI.createUser(formData.username, formData.password, formData.role);
+        if (window.electronAPI && window.electronAPI.createUser && currentUser) {
+          const result = await window.electronAPI.createUser(formData.username, formData.password, formData.role, currentUser.id);
           if (result.success) {
             showSnackbar('用户创建成功', 'success');
             loadUsers();
@@ -161,8 +161,8 @@ function UserManagement() {
     }
 
     try {
-      if (window.electronAPI && window.electronAPI.deleteUser) {
-        const result = await window.electronAPI.deleteUser(userId);
+      if (window.electronAPI && window.electronAPI.deleteUser && currentUser) {
+        const result = await window.electronAPI.deleteUser(userId, currentUser.id);
         if (result.success) {
           showSnackbar('用户删除成功', 'success');
           loadUsers();
@@ -229,8 +229,8 @@ function UserManagement() {
     }
 
     try {
-      if (selectedUser && window.electronAPI && window.electronAPI.updateUserPassword) {
-        const result = await window.electronAPI.updateUserPassword(selectedUser.id, passwordData.newPassword);
+      if (selectedUser && window.electronAPI && window.electronAPI.updateUserPassword && currentUser) {
+        const result = await window.electronAPI.updateUserPassword(selectedUser.id, passwordData.newPassword, currentUser.id);
         if (result.success) {
           showSnackbar('密码修改成功', 'success');
           handleClosePasswordDialog();

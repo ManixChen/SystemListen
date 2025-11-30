@@ -370,7 +370,12 @@ function setupIpcHandlers() {
     try {
       const user = await database.verifyUser(username, password);
       if (user) {
+        // 记录登录日志
+        await database.addUserActivityLog(user.id, user.username, 'login', '用户登录系统');
         return { success: true, user: { id: user.id, username: user.username, role: user.role } };
+      } else {
+        // 记录登录失败日志（尝试登录但失败）
+        await database.addUserActivityLog(0, username, 'login_failed', '登录失败：用户名或密码错误');
       }
       return { success: false, message: 'Invalid username or password' };
     } catch (error) {
@@ -386,11 +391,23 @@ function setupIpcHandlers() {
   });
 
   // 创建用户
-  ipcMain.handle('create-user', async (_, username: string, password: string, role: 'super_admin' | 'operator') => {
+  ipcMain.handle('create-user', async (_, username: string, password: string, role: 'super_admin' | 'operator', currentUserId?: number) => {
     if (!database) return { success: false, message: 'Database not initialized' };
     try {
       const userId = await database.createUser(username, password, role);
       if (userId) {
+        // 记录操作日志
+        if (currentUserId) {
+          const currentUser = await database.getUserById(currentUserId);
+          if (currentUser) {
+            await database.addUserActivityLog(
+              currentUserId,
+              currentUser.username,
+              'create_user',
+              `创建用户: ${username} (${role === 'super_admin' ? '超管' : '操作员'})`
+            );
+          }
+        }
         return { success: true, userId };
       }
       return { success: false, message: 'Failed to create user' };
@@ -400,10 +417,22 @@ function setupIpcHandlers() {
   });
 
   // 更新用户密码
-  ipcMain.handle('update-user-password', async (_, userId: number, newPassword: string) => {
+  ipcMain.handle('update-user-password', async (_, userId: number, newPassword: string, currentUserId?: number) => {
     if (!database) return { success: false, message: 'Database not initialized' };
     try {
+      const user = await database.getUserById(userId);
       const success = await database.updateUserPassword(userId, newPassword);
+      if (success && currentUserId) {
+        // 记录操作日志
+        const currentUser = await database.getUserById(currentUserId);
+        if (currentUser) {
+          const action = currentUserId === userId ? 'change_password' : 'update_user';
+          const details = currentUserId === userId 
+            ? '修改自己的密码' 
+            : `修改用户 ${user?.username} 的密码`;
+          await database.addUserActivityLog(currentUserId, currentUser.username, action, details);
+        }
+      }
       return { success, message: success ? 'Password updated successfully' : 'Failed to update password' };
     } catch (error: any) {
       return { success: false, message: error.message || 'Failed to update password' };
@@ -411,10 +440,23 @@ function setupIpcHandlers() {
   });
 
   // 更新用户角色
-  ipcMain.handle('update-user-role', async (_, userId: number, role: 'super_admin' | 'operator') => {
+  ipcMain.handle('update-user-role', async (_, userId: number, role: 'super_admin' | 'operator', currentUserId?: number) => {
     if (!database) return { success: false, message: 'Database not initialized' };
     try {
+      const user = await database.getUserById(userId);
       const success = await database.updateUserRole(userId, role);
+      if (success && currentUserId) {
+        // 记录操作日志
+        const currentUser = await database.getUserById(currentUserId);
+        if (currentUser) {
+          await database.addUserActivityLog(
+            currentUserId,
+            currentUser.username,
+            'update_role',
+            `更新用户 ${user?.username} 的角色为: ${role === 'super_admin' ? '超管' : '操作员'}`
+          );
+        }
+      }
       return { success, message: success ? 'Role updated successfully' : 'Failed to update role' };
     } catch (error: any) {
       return { success: false, message: error.message || 'Failed to update role' };
@@ -422,10 +464,23 @@ function setupIpcHandlers() {
   });
 
   // 删除用户
-  ipcMain.handle('delete-user', async (_, userId: number) => {
+  ipcMain.handle('delete-user', async (_, userId: number, currentUserId?: number) => {
     if (!database) return { success: false, message: 'Database not initialized' };
     try {
+      const user = await database.getUserById(userId);
       const success = await database.deleteUser(userId);
+      if (success && currentUserId) {
+        // 记录操作日志
+        const currentUser = await database.getUserById(currentUserId);
+        if (currentUser) {
+          await database.addUserActivityLog(
+            currentUserId,
+            currentUser.username,
+            'delete_user',
+            `删除用户: ${user?.username}`
+          );
+        }
+      }
       return { success, message: success ? 'User deleted successfully' : 'Failed to delete user' };
     } catch (error: any) {
       return { success: false, message: error.message || 'Failed to delete user' };
@@ -436,6 +491,12 @@ function setupIpcHandlers() {
   ipcMain.handle('get-password-history', async (_, userId: number) => {
     if (!database) return [];
     return await database.getPasswordHistory(userId);
+  });
+
+  // 获取用户操作日志
+  ipcMain.handle('get-user-activity-logs', async (_, limit?: number, userId?: number) => {
+    if (!database) return [];
+    return await database.getUserActivityLogs(limit || 50, userId);
   });
 
       // 获取应用使用趋势
