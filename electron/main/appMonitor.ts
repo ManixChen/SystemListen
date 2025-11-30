@@ -247,8 +247,11 @@ export class AppMonitor {
 
   private generateAppId(processName: string, path: string): string {
     // 使用进程名和路径的哈希生成唯一ID
+    // 进程名不区分大小写，确保 ToDesk.exe 和 todesk.exe 生成相同的ID
     const crypto = require('crypto');
-    const hash = crypto.createHash('md5').update(`${processName}${path}`).digest('hex');
+    const normalizedProcessName = processName.toLowerCase();
+    const normalizedPath = path.toLowerCase();
+    const hash = crypto.createHash('md5').update(`${normalizedProcessName}${normalizedPath}`).digest('hex');
     return hash.substring(0, 16);
   }
 

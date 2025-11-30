@@ -1024,8 +1024,33 @@ export class Database {
         try {
           await this.ensureInitialized();
           const allApps = await this.getApps();
-          const appMap = new Map<string, App>();
+          const appMap = new Map<string, App>(); // key: core_name
+          const processNameMap = new Map<string, App>(); // key: normalized_process_name -> app
           const duplicates: string[] = [];
+          
+          // 第一遍：基于进程名（不区分大小写）合并
+          for (const app of allApps) {
+            const normalizedProcessName = app.processName.toLowerCase();
+            const existing = processNameMap.get(normalizedProcessName);
+            
+            if (!existing) {
+              // 首次遇到这个进程名，直接添加
+              processNameMap.set(normalizedProcessName, app);
+            } else {
+              // 已存在相同进程名（大小写不同），合并
+              // 保留名称更完整、路径更准确的那个
+              if (app.name.length > existing.name.length || 
+                  (app.path && !existing.path) ||
+                  (app.path && existing.path && app.path.length > existing.path.length)) {
+                // 当前应用信息更好，替换
+                duplicates.push(existing.id);
+                processNameMap.set(normalizedProcessName, app);
+              } else {
+                // 现有应用信息更好，保留
+                duplicates.push(app.id);
+              }
+            }
+          }
 
           // 提取核心名称的函数（与 windowsAppScanner 中的逻辑一致）
           const extractCoreName = (name: string): string => {

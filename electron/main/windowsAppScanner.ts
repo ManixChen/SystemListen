@@ -140,8 +140,9 @@ export class WindowsAppScanner {
       for (const regPath of registryPaths) {
         try {
           // 获取更完整的信息，包括 Publisher（用于识别辅助组件）
+          // 设置 UTF-8 编码以正确处理中文名称
           const { stdout } = await execAsync(
-            `powershell -Command "Get-ItemProperty '${regPath}' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -ne $null -and $_.DisplayName -ne '' } | Select-Object DisplayName, InstallLocation, DisplayIcon, Publisher, UninstallString | ConvertTo-Json -Depth 2"`
+            `powershell -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-ItemProperty '${regPath}' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -ne $null -and $_.DisplayName -ne '' } | Select-Object DisplayName, InstallLocation, DisplayIcon, Publisher, UninstallString | ConvertTo-Json -Depth 2 -Compress"`
           );
 
           if (stdout && stdout.trim()) {
@@ -1151,12 +1152,24 @@ export class WindowsAppScanner {
         installedApp.path = mainExePath;
         installedApp.processName = exeFileName;
 
-        const appId = this.generateAppId(installedApp.processName, installedApp.path);
+        // 规范化进程名（不区分大小写）
+        const normalizedProcessName = installedApp.processName.toLowerCase();
+        const appId = this.generateAppId(normalizedProcessName, installedApp.path);
         
-        // 检查是否已存在（基于ID）
+        // 检查是否已存在（基于ID - 现在大小写不敏感）
         let existing = await this.database.getAppById(appId);
         
-        // 如果不存在，尝试基于应用名称查找（合并同一应用的不同组件）
+        // 如果不存在，尝试基于进程名（不区分大小写）查找
+        if (!existing) {
+          // 查找具有相同进程名（不区分大小写）的应用
+          const allApps = await this.database.getApps();
+          existing = allApps.find(app => {
+            const existingProcessName = app.processName.toLowerCase();
+            return existingProcessName === normalizedProcessName;
+          }) || null;
+        }
+        
+        // 如果仍然不存在，尝试基于应用名称查找（合并同一应用的不同组件）
         if (!existing) {
           const coreName = this.extractCoreAppName(installedApp.name);
           
@@ -1185,7 +1198,7 @@ export class WindowsAppScanner {
           const success = await this.database.saveApp({
             id: appId,
             name: installedApp.name,
-            processName: installedApp.processName,
+            processName: normalizedProcessName, // 保存为小写，保持一致性
             path: installedApp.path,
             category: categoryInfo.category,
             subCategory: categoryInfo.subCategory,
@@ -1210,18 +1223,43 @@ export class WindowsAppScanner {
               installedApp.name
             );
             
-            await this.database.saveApp({
-              id: existing.id, // 使用现有ID
-              name: existing.name, // 保留原名称
-              processName: installedApp.processName, // 更新进程名
-              path: installedApp.path, // 更新路径
-              category: categoryInfo.category,
-              subCategory: categoryInfo.subCategory,
-              iconPath: installedApp.iconPath || existing.iconPath,
-              isSystemApp: this.isSystemApp(installedApp.processName, installedApp.path) ? 1 : 0,
-              isWhitelist: existing.isWhitelist,
-              isBlacklist: existing.isBlacklist,
-            });
+            // 如果找到的是基于进程名匹配的，需要合并进程名到 app_processes 表
+            if (existing.id !== appId) {
+              // 这是大小写不同的重复应用，需要合并
+              // 将新进程名添加到 app_processes 表
+              await this.database.addAppProcess(existing.id, normalizedProcessName, false);
+              
+              // 更新应用信息（保留更好的名称和路径）
+              const betterName = installedApp.name.length > existing.name.length ? installedApp.name : existing.name;
+              const betterPath = installedApp.path || existing.path;
+              
+              await this.database.saveApp({
+                id: existing.id, // 使用现有ID
+                name: betterName, // 保留更好的名称
+                processName: existing.processName, // 保留原进程名（作为主进程名）
+                path: betterPath, // 更新路径
+                category: categoryInfo.category,
+                subCategory: categoryInfo.subCategory,
+                iconPath: installedApp.iconPath || existing.iconPath,
+                isSystemApp: this.isSystemApp(installedApp.processName, installedApp.path) ? 1 : 0,
+                isWhitelist: existing.isWhitelist,
+                isBlacklist: existing.isBlacklist,
+              });
+            } else {
+              // 相同ID，正常更新
+              await this.database.saveApp({
+                id: existing.id, // 使用现有ID
+                name: existing.name, // 保留原名称
+                processName: installedApp.processName, // 更新进程名
+                path: installedApp.path, // 更新路径
+                category: categoryInfo.category,
+                subCategory: categoryInfo.subCategory,
+                iconPath: installedApp.iconPath || existing.iconPath,
+                isSystemApp: this.isSystemApp(installedApp.processName, installedApp.path) ? 1 : 0,
+                isWhitelist: existing.isWhitelist,
+                isBlacklist: existing.isBlacklist,
+              });
+            }
             updatedCount++;
           } else {
             updatedCount++;
@@ -1239,10 +1277,13 @@ export class WindowsAppScanner {
 
   /**
    * 生成应用ID（与 appMonitor 保持一致）
+   * 进程名不区分大小写，确保 ToDesk.exe 和 todesk.exe 生成相同的ID
    */
   private generateAppId(processName: string, path: string): string {
     const crypto = require('crypto');
-    const hash = crypto.createHash('md5').update(`${processName}${path}`).digest('hex');
+    const normalizedProcessName = processName.toLowerCase();
+    const normalizedPath = path.toLowerCase();
+    const hash = crypto.createHash('md5').update(`${normalizedProcessName}${normalizedPath}`).digest('hex');
     return hash.substring(0, 16);
   }
 
