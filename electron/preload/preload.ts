@@ -31,6 +31,7 @@ export interface ElectronAPI {
   updateUserRole: (userId: number, role: 'super_admin' | 'operator') => Promise<{ success: boolean; message?: string }>;
   deleteUser: (userId: number) => Promise<{ success: boolean; message?: string }>;
   getPasswordHistory: (userId: number) => Promise<any[]>;
+  getUserActivityLogs: (limit?: number, userId?: number) => Promise<any[]>;
 }
 
 // 暴露 API 到渲染进程
@@ -64,14 +65,15 @@ const electronAPI = {
   userLogin: (username: string, password: string) =>
     ipcRenderer.invoke('user-login', username, password),
   getUsers: () => ipcRenderer.invoke('get-users'),
-  createUser: (username: string, password: string, role: 'super_admin' | 'operator') =>
-    ipcRenderer.invoke('create-user', username, password, role),
-  updateUserPassword: (userId: number, newPassword: string) =>
-    ipcRenderer.invoke('update-user-password', userId, newPassword),
-  updateUserRole: (userId: number, role: 'super_admin' | 'operator') =>
-    ipcRenderer.invoke('update-user-role', userId, role),
-  deleteUser: (userId: number) => ipcRenderer.invoke('delete-user', userId),
+  createUser: (username: string, password: string, role: 'super_admin' | 'operator', currentUserId?: number) =>
+    ipcRenderer.invoke('create-user', username, password, role, currentUserId),
+  updateUserPassword: (userId: number, newPassword: string, currentUserId?: number) =>
+    ipcRenderer.invoke('update-user-password', userId, newPassword, currentUserId),
+  updateUserRole: (userId: number, role: 'super_admin' | 'operator', currentUserId?: number) =>
+    ipcRenderer.invoke('update-user-role', userId, role, currentUserId),
+  deleteUser: (userId: number, currentUserId?: number) => ipcRenderer.invoke('delete-user', userId, currentUserId),
   getPasswordHistory: (userId: number) => ipcRenderer.invoke('get-password-history', userId),
+  getUserActivityLogs: (limit?: number, userId?: number) => ipcRenderer.invoke('get-user-activity-logs', limit, userId),
 } as ElectronAPI;
 
 contextBridge.exposeInMainWorld('electronAPI', electronAPI);
