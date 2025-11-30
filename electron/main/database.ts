@@ -124,6 +124,9 @@ export class Database {
         const buffer = readFileSync(this.dbPath);
         this.db = new this.sqlJs.Database(buffer);
         console.log('Database loaded successfully');
+        // 确保所有表都存在（包括新添加的表）
+        this.initTables();
+        this.save();
       } else {
         console.log('Creating new database at:', this.dbPath);
         this.db = new this.sqlJs.Database();
@@ -139,7 +142,12 @@ export class Database {
   }
 
   private async ensureInitialized() {
-    await this.initPromise;
+    try {
+      await this.initPromise;
+    } catch (error) {
+      console.error('Database initialization failed in ensureInitialized:', error);
+      throw new Error('Database initialization failed');
+    }
     if (!this.db) {
       throw new Error('Database not initialized');
     }
@@ -232,6 +240,48 @@ export class Database {
       CREATE INDEX IF NOT EXISTS idx_restriction_rules_app_id ON restriction_rules(app_id);
     `);
 
+    // 应用-进程映射表（一个应用可以有多个进程名）
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS app_processes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        app_id TEXT NOT NULL,
+        process_name TEXT NOT NULL,
+        is_primary INTEGER DEFAULT 0,
+        created_at INTEGER,
+        FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE,
+        UNIQUE(app_id, process_name)
+      );
+    `);
+
+    this.db.run(`
+      CREATE INDEX IF NOT EXISTS idx_app_processes_app_id ON app_processes(app_id);
+    `);
+
+    this.db.run(`
+      CREATE INDEX IF NOT EXISTS idx_app_processes_process_name ON app_processes(process_name);
+    `);
+
+    // 进程监控表（跟踪当前运行的进程）
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS process_monitor (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        app_id TEXT NOT NULL,
+        process_name TEXT NOT NULL,
+        pid INTEGER,
+        start_time INTEGER NOT NULL,
+        path TEXT,
+        FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE
+      );
+    `);
+
+    this.db.run(`
+      CREATE INDEX IF NOT EXISTS idx_process_monitor_app_id ON process_monitor(app_id);
+    `);
+
+    this.db.run(`
+      CREATE INDEX IF NOT EXISTS idx_process_monitor_process_name ON process_monitor(process_name);
+    `);
+
     this.db.run(`
       CREATE INDEX IF NOT EXISTS idx_restriction_rules_category ON restriction_rules(category);
     `);
@@ -315,6 +365,135 @@ export class Database {
     }
     stmt.free();
     return null;
+  }
+
+  /**
+   * 添加应用到进程映射
+   */
+  async addAppProcess(appId: string, processName: string, isPrimary: boolean = false): Promise<boolean> {
+    await this.ensureInitialized();
+    try {
+      const stmt = this.db!.prepare(`
+        INSERT OR IGNORE INTO app_processes (app_id, process_name, is_primary, created_at)
+        VALUES (?, ?, ?, ?)
+      `);
+      stmt.run([appId, processName.toLowerCase(), isPrimary ? 1 : 0, Date.now()]);
+      stmt.free();
+      this.save();
+      return true;
+    } catch (error) {
+      console.error('Error adding app process:', error);
+      return false;
+    }
+  }
+
+  /**
+   * 获取应用的所有进程名
+   */
+  async getAppProcesses(appId: string): Promise<string[]> {
+    await this.ensureInitialized();
+    const stmt = this.db!.prepare('SELECT process_name FROM app_processes WHERE app_id = ?');
+    stmt.bind([appId]);
+    const processes: string[] = [];
+    while (stmt.step()) {
+      const row = stmt.getAsObject() as any;
+      processes.push(row.process_name);
+    }
+    stmt.free();
+    return processes;
+  }
+
+  /**
+   * 根据进程名查找应用ID
+   */
+  async getAppIdByProcessName(processName: string): Promise<string | null> {
+    await this.ensureInitialized();
+    const stmt = this.db!.prepare(`
+      SELECT app_id FROM app_processes 
+      WHERE process_name = ? 
+      ORDER BY is_primary DESC 
+      LIMIT 1
+    `);
+    stmt.bind([processName.toLowerCase()]);
+    if (stmt.step()) {
+      const row = stmt.getAsObject() as any;
+      stmt.free();
+      return row.app_id;
+    }
+    stmt.free();
+    return null;
+  }
+
+  /**
+   * 添加进程监控记录
+   */
+  async addProcessMonitor(appId: string, processName: string, pid: number, path: string): Promise<number> {
+    await this.ensureInitialized();
+    const stmt = this.db!.prepare(`
+      INSERT INTO process_monitor (app_id, process_name, pid, start_time, path)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    stmt.run([appId, processName.toLowerCase(), pid, Date.now(), path]);
+    const lastId = this.db!.exec('SELECT last_insert_rowid() as id')[0]?.values[0]?.[0] as number || 0;
+    stmt.free();
+    this.save();
+    return lastId;
+  }
+
+  /**
+   * 删除进程监控记录
+   */
+  async removeProcessMonitor(processName: string, pid: number): Promise<boolean> {
+    await this.ensureInitialized();
+    try {
+      const stmt = this.db!.prepare(`
+        DELETE FROM process_monitor 
+        WHERE process_name = ? AND pid = ?
+      `);
+      stmt.run([processName.toLowerCase(), pid]);
+      stmt.free();
+      this.save();
+      return true;
+    } catch (error) {
+      console.error('Error removing process monitor:', error);
+      return false;
+    }
+  }
+
+  /**
+   * 获取应用当前运行的进程数
+   */
+  async getAppRunningProcessCount(appId: string): Promise<number> {
+    await this.ensureInitialized();
+    const stmt = this.db!.prepare(`
+      SELECT COUNT(*) as count FROM process_monitor WHERE app_id = ?
+    `);
+    stmt.bind([appId]);
+    let count = 0;
+    if (stmt.step()) {
+      const row = stmt.getAsObject() as any;
+      count = row.count || 0;
+    }
+    stmt.free();
+    return count;
+  }
+
+  /**
+   * 清理所有进程监控记录（应用启动时调用）
+   */
+  async clearProcessMonitor(): Promise<void> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) {
+        console.warn('Database not initialized, skipping clearProcessMonitor');
+        return;
+      }
+      this.db.run('DELETE FROM process_monitor');
+      this.save();
+    } catch (error) {
+      console.error('Error clearing process monitor:', error);
+      // 不抛出错误，允许继续执行
+    }
   }
 
   async saveApp(app: Omit<App, 'createdAt' | 'updatedAt'>): Promise<boolean> {
@@ -436,7 +615,11 @@ export class Database {
   async updateUsageLog(logId: number, endTime: number, duration: number): Promise<boolean> {
     try {
       await this.ensureInitialized();
-      const stmt = this.db!.prepare(
+      if (!this.db) {
+        console.error('Database is null when trying to update usage log');
+        return false;
+      }
+      const stmt = this.db.prepare(
         'UPDATE usage_logs SET end_time = ?, duration = ? WHERE id = ?'
       );
       stmt.run([endTime, duration, logId]);
@@ -445,8 +628,42 @@ export class Database {
       return true;
     } catch (error) {
       console.error('Error updating usage log:', error);
+      // 如果数据库未初始化，记录错误但不抛出，避免影响监控流程
+      if (error instanceof Error && error.message === 'Database not initialized') {
+        console.warn('Database not initialized yet, skipping usage log update');
+      }
       return false;
     }
+  }
+
+  /**
+   * 获取应用的使用日志（详细记录）
+   */
+  async getAppUsageLogs(appId: string, limit: number = 100): Promise<UsageLog[]> {
+    await this.ensureInitialized();
+    const stmt = this.db!.prepare(`
+      SELECT * FROM usage_logs
+      WHERE app_id = ?
+      ORDER BY start_time DESC
+      LIMIT ?
+    `);
+    stmt.bind([appId, limit]);
+    const results: UsageLog[] = [];
+    while (stmt.step()) {
+      const row = stmt.getAsObject() as any;
+      results.push({
+        id: row.id,
+        appId: row.app_id,
+        startTime: row.start_time,
+        endTime: row.end_time || undefined,
+        duration: row.duration || undefined,
+        cpuUsage: row.cpu_usage || undefined,
+        memoryUsage: row.memory_usage || undefined,
+        date: row.date,
+      });
+    }
+    stmt.free();
+    return results;
   }
 
   async getUsageStats(startDate: string, endDate: string): Promise<UsageLog[]> {
@@ -606,7 +823,7 @@ export class Database {
 
   async getRestrictionRules(): Promise<RestrictionRule[]> {
     await this.ensureInitialized();
-    const stmt = this.db!.prepare('SELECT * FROM restriction_rules WHERE is_enabled = 1');
+    const stmt = this.db!.prepare('SELECT * FROM restriction_rules ORDER BY created_at DESC');
     const results: RestrictionRule[] = [];
     while (stmt.step()) {
       const row = stmt.getAsObject() as any;
@@ -631,21 +848,302 @@ export class Database {
     return results;
   }
 
-  async deleteRestrictionRule(ruleId: number): Promise<boolean> {
-    try {
-      await this.ensureInitialized();
-      const stmt = this.db!.prepare('DELETE FROM restriction_rules WHERE id = ?');
-      stmt.run([ruleId]);
-      stmt.free();
-      this.save();
-      return true;
-    } catch (error) {
-      console.error('Error deleting restriction rule:', error);
-      return false;
+  /**
+   * 获取应用的详细使用统计（用于限制规则显示）
+   */
+  async getAppRestrictionStats(appId: string, rule: RestrictionRule): Promise<{
+    usageCount: number;
+    totalDuration: number;
+    remainingCount: number | null;
+    remainingDuration: number | null;
+  }> {
+    await this.ensureInitialized();
+    const today = new Date().toISOString().split('T')[0];
+    const now = Date.now();
+    
+    // 获取今日所有使用记录（包括正在进行的会话）
+    const logsStmt = this.db!.prepare(`
+      SELECT id, start_time, end_time, duration
+      FROM usage_logs
+      WHERE date = ? AND app_id = ?
+      ORDER BY start_time DESC
+    `);
+    logsStmt.bind([today, appId]);
+    
+    let usageCount = 0;
+    let totalDuration = 0;
+    
+    while (logsStmt.step()) {
+      const row = logsStmt.getAsObject() as any;
+      const startTime = row.start_time;
+      const endTime = row.end_time;
+      const duration = row.duration;
+      
+      // 如果duration > 0，说明会话已结束
+      if (duration && duration > 0) {
+        usageCount++;
+        totalDuration += duration;
+      } else if (startTime && (!endTime || endTime === null)) {
+        // 如果endTime为null或未设置，说明会话正在进行中
+        // 计算从startTime到现在的时长
+        const currentDuration = Math.floor((now - startTime) / 1000); // 秒
+        if (currentDuration > 0) {
+          usageCount++; // 正在进行的会话也算一次
+          totalDuration += currentDuration;
+        }
+      } else if (startTime && endTime && (!duration || duration === 0)) {
+        // 如果endTime有值但duration为0或null，计算实际时长
+        const actualDuration = Math.floor((endTime - startTime) / 1000);
+        if (actualDuration > 0) {
+          usageCount++;
+          totalDuration += actualDuration;
+        }
+      }
     }
+    logsStmt.free();
+
+    // 计算剩余次数和剩余时长
+    let remainingCount: number | null = null;
+    let remainingDuration: number | null = null;
+
+    if (rule.maxDailyCount) {
+      remainingCount = Math.max(0, rule.maxDailyCount - usageCount);
+    }
+
+    if (rule.maxDailyDuration) {
+      remainingDuration = Math.max(0, rule.maxDailyDuration - totalDuration);
+    }
+
+    return {
+      usageCount,
+      totalDuration,
+      remainingCount,
+      remainingDuration,
+    };
   }
 
-  close() {
+  /**
+   * 获取分类的详细使用统计
+   */
+  async getCategoryRestrictionStats(category: string, rule: RestrictionRule): Promise<{
+    usageCount: number;
+    totalDuration: number;
+    remainingCount: number | null;
+    remainingDuration: number | null;
+  }> {
+    await this.ensureInitialized();
+    const today = new Date().toISOString().split('T')[0];
+    const now = Date.now();
+    
+    // 获取该分类下的所有应用
+    const apps = await this.getApps();
+    const categoryApps = apps.filter(app => app.category === category);
+    const appIds = categoryApps.map(app => app.id);
+
+    if (appIds.length === 0) {
+      return {
+        usageCount: 0,
+        totalDuration: 0,
+        remainingCount: rule.maxDailyCount || null,
+        remainingDuration: rule.maxDailyDuration || null,
+      };
+    }
+
+    // 获取今日使用次数和总时长（所有该分类的应用，包括正在进行的会话）
+    let usageCount = 0;
+    let totalDuration = 0;
+
+    for (const appId of appIds) {
+      const logsStmt = this.db!.prepare(`
+        SELECT id, start_time, end_time, duration
+        FROM usage_logs
+        WHERE date = ? AND app_id = ?
+        ORDER BY start_time DESC
+      `);
+      logsStmt.bind([today, appId]);
+      
+      while (logsStmt.step()) {
+        const row = logsStmt.getAsObject() as any;
+        const startTime = row.start_time;
+        const endTime = row.end_time;
+        const duration = row.duration;
+        
+        // 如果duration > 0，说明会话已结束
+        if (duration && duration > 0) {
+          usageCount++;
+          totalDuration += duration;
+        } else if (startTime && !endTime) {
+          // 如果endTime为null，说明会话正在进行中
+          // 计算从startTime到现在的时长
+          const currentDuration = Math.floor((now - startTime) / 1000); // 秒
+          if (currentDuration > 0) {
+            usageCount++; // 正在进行的会话也算一次
+            totalDuration += currentDuration;
+          }
+        }
+      }
+      logsStmt.free();
+    }
+
+    // 计算剩余次数和剩余时长
+    let remainingCount: number | null = null;
+    let remainingDuration: number | null = null;
+
+    if (rule.maxDailyCount) {
+      remainingCount = Math.max(0, rule.maxDailyCount - usageCount);
+    }
+
+    if (rule.maxDailyDuration) {
+      remainingDuration = Math.max(0, rule.maxDailyDuration - totalDuration);
+    }
+
+    return {
+      usageCount,
+      totalDuration,
+      remainingCount,
+      remainingDuration,
+    };
+  }
+
+      async deleteRestrictionRule(ruleId: number): Promise<boolean> {
+        try {
+          await this.ensureInitialized();
+          const stmt = this.db!.prepare('DELETE FROM restriction_rules WHERE id = ?');
+          stmt.run([ruleId]);
+          stmt.free();
+          this.save();
+          return true;
+        } catch (error) {
+          console.error('Error deleting restriction rule:', error);
+          return false;
+        }
+      }
+
+      // 清理重复的应用（基于核心名称）
+      async cleanDuplicateApps(): Promise<number> {
+        try {
+          await this.ensureInitialized();
+          const allApps = await this.getApps();
+          const appMap = new Map<string, App>();
+          const duplicates: string[] = [];
+
+          // 提取核心名称的函数（与 windowsAppScanner 中的逻辑一致）
+          const extractCoreName = (name: string): string => {
+            let coreName = name.toLowerCase().trim();
+            coreName = coreName.replace(/\s*(cc\s*)?\d{4}.*$/i, '');
+            coreName = coreName.replace(/\s*v?\d+\.\d+.*$/, '');
+            coreName = coreName.replace(/\s*version\s*\d+.*$/i, '');
+            const suffixes = [
+              'installer', 'setup', 'uninstaller', 'updater', 'update',
+              'helper', 'service', 'launcher', 'tool', 'utility', 'runtime',
+              'support', 'component', 'extension', 'plugin'
+            ];
+            for (const suffix of suffixes) {
+              const regex = new RegExp(`\\s+${suffix}\\s*$`, 'i');
+              coreName = coreName.replace(regex, '');
+            }
+            coreName = coreName.replace(/[^\w\u4e00-\u9fa5]/g, '');
+            return coreName.trim();
+          };
+
+          // 找出重复的应用
+          for (const app of allApps) {
+            const coreName = extractCoreName(app.name);
+            if (!coreName || coreName.length === 0) {
+              duplicates.push(app.id);
+              continue;
+            }
+
+            if (!appMap.has(coreName)) {
+              appMap.set(coreName, app);
+            } else {
+              // 已存在，判断哪个是主程序
+              const existing = appMap.get(coreName)!;
+              const currentName = app.name.toLowerCase();
+              const existingName = existing.name.toLowerCase();
+
+              // 检查是否是辅助组件
+              const skipKeywords = [
+                'update', 'updater', 'installer', 'helper', 'service', 'launcher', 'setup',
+                'uninstall', 'config', 'tool', 'daemon', 'background', 'monitor', 'tray',
+                'notifier', 'runtime', 'support', 'component', 'extension', 'plugin'
+              ];
+
+              const currentIsAuxiliary = skipKeywords.some(keyword => currentName.includes(keyword));
+              const existingIsAuxiliary = skipKeywords.some(keyword => existingName.includes(keyword));
+
+              if (currentIsAuxiliary && !existingIsAuxiliary) {
+                // 当前是辅助组件，保留现有的主程序
+                duplicates.push(app.id);
+              } else if (!currentIsAuxiliary && existingIsAuxiliary) {
+                // 现有是辅助组件，替换为当前的主程序
+                duplicates.push(existing.id);
+                appMap.set(coreName, app);
+              } else {
+                // 都是主程序或都是辅助组件，选择名称更短的
+                if (app.name.length < existing.name.length) {
+                  duplicates.push(existing.id);
+                  appMap.set(coreName, app);
+                } else {
+                  duplicates.push(app.id);
+                }
+              }
+            }
+          }
+
+          // 删除重复的应用
+          let deletedCount = 0;
+          if (duplicates.length > 0) {
+            const stmt = this.db!.prepare('DELETE FROM apps WHERE id = ?');
+            for (const appId of duplicates) {
+              stmt.run([appId]);
+              deletedCount++;
+            }
+            stmt.free();
+            this.save();
+          }
+
+          console.log(`清理了 ${deletedCount} 个重复应用`);
+          return deletedCount;
+        } catch (error) {
+          console.error('Error cleaning duplicate apps:', error);
+          return 0;
+        }
+      }
+
+      // 删除所有应用（用于重新扫描）
+      async clearAllApps(): Promise<boolean> {
+        try {
+          await this.ensureInitialized();
+          const stmt = this.db!.prepare('DELETE FROM apps');
+          stmt.run();
+          stmt.free();
+          this.save();
+          console.log('已清空所有应用数据');
+          return true;
+        } catch (error) {
+          console.error('Error clearing apps:', error);
+          return false;
+        }
+      }
+
+      // 删除指定应用
+      async deleteApp(appId: string): Promise<boolean> {
+        try {
+          await this.ensureInitialized();
+          const stmt = this.db!.prepare('DELETE FROM apps WHERE id = ?');
+          stmt.run([appId]);
+          stmt.free();
+          this.save();
+          console.log(`已删除应用: ${appId}`);
+          return true;
+        } catch (error) {
+          console.error('Error deleting app:', error);
+          return false;
+        }
+      }
+
+      close() {
     if (this.db) {
       this.save();
       this.db.close();

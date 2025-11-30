@@ -18,6 +18,7 @@ import {
 import MenuIcon from '@mui/icons-material/Menu';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import AppsIcon from '@mui/icons-material/Apps';
+import MemoryIcon from '@mui/icons-material/Memory';
 import BarChartIcon from '@mui/icons-material/BarChart';
 import CategoryIcon from '@mui/icons-material/Category';
 import LockIcon from '@mui/icons-material/Lock';
@@ -33,6 +34,7 @@ interface LayoutProps {
 const menuItems = [
   { text: '仪表盘', icon: <DashboardIcon />, path: '/' },
   { text: '应用列表', icon: <AppsIcon />, path: '/apps' },
+  { text: '进程监控', icon: <MemoryIcon />, path: '/processes' },
   { text: '统计分析', icon: <BarChartIcon />, path: '/statistics' },
   { text: '分类管理', icon: <CategoryIcon />, path: '/categories' },
   { text: '限制设置', icon: <LockIcon />, path: '/restrictions' },

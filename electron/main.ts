@@ -6,7 +6,7 @@ import { AppLocker } from './main/appLocker';
 import { WindowsAppScanner } from './main/windowsAppScanner';
 
 // 错误处理
-process.on('uncaughtException', (error) => {
+process.on('uncaughtException', (error: Error) => {
   console.error('Uncaught Exception:', error);
   if (mainWindow && !mainWindow.isDestroyed()) {
     dialog.showErrorBox('Application Error', error.message);
@@ -85,7 +85,11 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    (global as any).mainWindow = null;
   });
+
+  // 更新全局引用
+  (global as any).mainWindow = mainWindow;
 }
 
 app.whenReady().then(async () => {
@@ -126,6 +130,10 @@ app.whenReady().then(async () => {
     console.log('Initializing app locker...');
     appLocker = new AppLocker(database, appMonitor);
 
+    // 设置 IPC 处理器（在创建窗口之前）
+    console.log('Setting up IPC handlers...');
+    setupIpcHandlers();
+
     console.log('Creating window...');
     createWindow();
 
@@ -165,9 +173,6 @@ app.whenReady().then(async () => {
       createWindow();
     }
   });
-
-  // 设置 IPC 处理器
-  setupIpcHandlers();
 });
 
 app.on('window-all-closed', () => {
@@ -198,17 +203,53 @@ function setupIpcHandlers() {
     return await database.getApps();
   });
 
-  // 扫描 Windows 应用
-  ipcMain.handle('scan-windows-apps', async () => {
-    if (!appScanner) return { success: false, count: 0, message: 'App scanner not initialized' };
-    try {
-      const count = await appScanner.scanAndSaveApps();
-      return { success: true, count, message: `成功扫描并保存 ${count} 个应用` };
-    } catch (error) {
-      console.error('Error scanning apps:', error);
-      return { success: false, count: 0, message: `扫描失败: ${error}` };
-    }
-  });
+      // 扫描 Windows 应用
+      ipcMain.handle('scan-windows-apps', async () => {
+        if (!appScanner) return { success: false, count: 0, message: 'App scanner not initialized' };
+        try {
+          console.log('Manual scan triggered by user');
+          // 先清理重复的应用
+          if (database) {
+            const cleanedCount = await database.cleanDuplicateApps();
+            console.log(`清理了 ${cleanedCount} 个重复应用`);
+          }
+          const count = await appScanner.scanAndSaveApps();
+          // 扫描后再次清理，确保没有重复
+          if (database) {
+            const finalCleanedCount = await database.cleanDuplicateApps();
+            console.log(`扫描后清理了 ${finalCleanedCount} 个重复应用`);
+          }
+          return { success: true, count, message: `成功扫描并保存 ${count} 个应用` };
+        } catch (error) {
+          console.error('Error scanning apps:', error);
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          return { success: false, count: 0, message: `扫描失败: ${errorMessage}` };
+        }
+      });
+
+      // 清理重复应用
+      ipcMain.handle('clean-duplicate-apps', async () => {
+        if (!database) return { success: false, count: 0, message: 'Database not initialized' };
+        try {
+          const count = await database.cleanDuplicateApps();
+          return { success: true, count, message: `成功清理 ${count} 个重复应用` };
+        } catch (error) {
+          console.error('Error cleaning duplicate apps:', error);
+          return { success: false, count: 0, message: `清理失败: ${error}` };
+        }
+      });
+
+      // 清空所有应用
+      ipcMain.handle('clear-all-apps', async () => {
+        if (!database) return { success: false, message: 'Database not initialized' };
+        try {
+          const success = await database.clearAllApps();
+          return { success, message: success ? '已清空所有应用数据' : '清空失败' };
+        } catch (error) {
+          console.error('Error clearing apps:', error);
+          return { success: false, message: `清空失败: ${error}` };
+        }
+      });
 
   // 获取应用使用统计
   ipcMain.handle('get-usage-stats', async (_, startDate: string, endDate: string) => {
@@ -246,6 +287,42 @@ function setupIpcHandlers() {
     return await database.getRestrictionRules();
   });
 
+  // 获取应用限制统计
+  ipcMain.handle('get-app-restriction-stats', async (_, appId: string, ruleId: number) => {
+    if (!database) return null;
+    try {
+      const rules = await database.getRestrictionRules();
+      const rule = rules.find(r => r.id === ruleId);
+      if (!rule) return null;
+      
+      if (rule.ruleType === 'app' && rule.appId === appId) {
+        return await database.getAppRestrictionStats(appId, rule);
+      }
+      return null;
+    } catch (error) {
+      console.error('Error getting app restriction stats:', error);
+      return null;
+    }
+  });
+
+  // 获取分类限制统计
+  ipcMain.handle('get-category-restriction-stats', async (_, category: string, ruleId: number) => {
+    if (!database) return null;
+    try {
+      const rules = await database.getRestrictionRules();
+      const rule = rules.find(r => r.id === ruleId);
+      if (!rule) return null;
+      
+      if (rule.ruleType === 'category' && rule.category === category) {
+        return await database.getCategoryRestrictionStats(category, rule);
+      }
+      return null;
+    } catch (error) {
+      console.error('Error getting category restriction stats:', error);
+      return null;
+    }
+  });
+
   // 删除限制规则
   ipcMain.handle('delete-restriction-rule', async (_, ruleId: number) => {
     if (!database) return false;
@@ -264,10 +341,136 @@ function setupIpcHandlers() {
     return await database.getTodayUsage(appId);
   });
 
-  // 获取应用使用趋势
-  ipcMain.handle('get-usage-trend', async (_, days: number) => {
+  // 获取应用使用日志
+  ipcMain.handle('get-app-usage-logs', async (_, appId: string, limit?: number) => {
     if (!database) return [];
-    return await database.getUsageTrend(days);
+    return await database.getAppUsageLogs(appId, limit || 100);
   });
+
+  // 解锁应用
+  ipcMain.handle('unlock-app', async (_, appId: string, username: string, password: string) => {
+    // 验证密码
+    if (username === 'root' && password === '20251130') {
+      if (appLocker) {
+        await (appLocker as any).unlockApp(appId);
+      }
+      return true;
+    }
+    return false;
+  });
+
+      // 获取应用使用趋势
+      ipcMain.handle('get-usage-trend', async (_, days: number) => {
+        if (!database) return [];
+        return await database.getUsageTrend(days);
+      });
+
+      // 获取所有进程
+      ipcMain.handle('get-processes', async () => {
+        try {
+          const si = require('systeminformation');
+          const processes = await si.processes();
+          return processes.list.map((p: any) => ({
+            pid: p.pid,
+            name: p.name,
+            cpu: p.cpu || 0,
+            mem: p.mem || 0,
+            path: p.path || '',
+          }));
+        } catch (error) {
+          console.error('Error getting processes:', error);
+          return [];
+        }
+      });
+
+      // 启动应用
+      ipcMain.handle('launch-app', async (_, appId: string) => {
+        if (!database) return { success: false, message: 'Database not initialized' };
+        try {
+          const app = await database.getAppById(appId);
+          if (!app) {
+            return { success: false, message: '应用不存在' };
+          }
+
+          const { spawn, exec } = require('child_process');
+          const path = require('path');
+          const fs = require('fs');
+
+          // 尝试启动应用
+          let exePath = app.path;
+          
+          // 如果路径是目录，尝试查找可执行文件
+          if (exePath && fs.existsSync(exePath) && fs.statSync(exePath).isDirectory()) {
+            const exeName = app.processName.replace(/\.exe$/i, '');
+            const possiblePaths = [
+              path.join(exePath, `${exeName}.exe`),
+              path.join(exePath, `${exeName}.EXE`),
+              path.join(exePath, 'bin', `${exeName}.exe`),
+              path.join(exePath, app.processName),
+            ];
+            
+            for (const possiblePath of possiblePaths) {
+              if (fs.existsSync(possiblePath) && fs.statSync(possiblePath).isFile()) {
+                exePath = possiblePath;
+                break;
+              }
+            }
+          }
+
+          // 验证路径是否存在
+          if (!exePath || !fs.existsSync(exePath)) {
+            return { success: false, message: `应用路径不存在: ${app.path || app.processName}` };
+          }
+
+          // 确保是文件而不是目录
+          if (fs.statSync(exePath).isDirectory()) {
+            return { success: false, message: `路径是目录而不是可执行文件: ${exePath}` };
+          }
+
+          // Windows: 使用 execFile 直接执行 exe 文件，这是最可靠的方式
+          if (process.platform === 'win32') {
+            const { execFile } = require('child_process');
+            // execFile 可以直接执行 exe 文件，不需要通过 cmd
+            execFile(exePath, [], {
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true,
+            }, (error: any) => {
+              if (error) {
+                console.error('Error launching app:', error);
+                // 如果 execFile 失败，尝试使用 start 命令作为备选
+                exec(`start "" "${exePath}"`, {
+                  detached: true,
+                  windowsHide: true,
+                });
+              }
+            });
+          } else {
+            // macOS/Linux: 直接执行
+            spawn(exePath, [], {
+              detached: true,
+              stdio: 'ignore',
+            });
+          }
+
+          return { success: true, message: '应用已启动' };
+        } catch (error) {
+          console.error('Error launching app:', error);
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          return { success: false, message: `启动失败: ${errorMessage}` };
+        }
+      });
+
+      // 删除应用
+      ipcMain.handle('delete-app', async (_, appId: string) => {
+        if (!database) return { success: false, message: 'Database not initialized' };
+        try {
+          const success = await database.deleteApp(appId);
+          return { success, message: success ? '应用已删除' : '删除失败' };
+        } catch (error) {
+          console.error('Error deleting app:', error);
+          return { success: false, message: `删除失败: ${error}` };
+        }
+      });
 }
 
