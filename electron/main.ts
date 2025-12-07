@@ -203,6 +203,125 @@ function setupIpcHandlers() {
     return await database.getApps();
   });
 
+  // 选择 exe 文件并获取应用信息
+  ipcMain.handle('select-exe-file', async () => {
+    if (!mainWindow) return { success: false, message: 'Main window not available' };
+    
+    try {
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: '选择应用程序',
+        filters: [
+          { name: '可执行文件', extensions: ['exe'] },
+          { name: '所有文件', extensions: ['*'] }
+        ],
+        properties: ['openFile']
+      });
+
+      if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+        return { success: false, message: '未选择文件' };
+      }
+
+      const exePath = result.filePaths[0];
+      
+      // 使用 PowerShell 获取 exe 文件信息
+      const { exec } = require('child_process');
+      const { promisify } = require('util');
+      const execAsync = promisify(exec);
+      
+      // 获取文件版本信息
+      const psScript = `
+        $file = Get-ItemProperty -Path "${exePath.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"
+        $versionInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($file.FullName)
+        $info = @{
+          FileName = $file.Name
+          FilePath = $file.FullName
+          ProductName = if ($versionInfo.ProductName) { $versionInfo.ProductName } else { $file.BaseName }
+          FileDescription = if ($versionInfo.FileDescription) { $versionInfo.FileDescription } else { $file.BaseName }
+          IconPath = $file.FullName
+        }
+        $info | ConvertTo-Json -Compress
+      `;
+
+      const { stdout } = await execAsync(
+        `powershell -NoProfile -ExecutionPolicy Bypass -Command "${psScript}"`,
+        { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }
+      );
+
+      if (stdout && stdout.trim()) {
+        const fileInfo = JSON.parse(stdout.trim());
+        const processName = fileInfo.FileName || path.basename(exePath);
+        const appName = fileInfo.ProductName || fileInfo.FileDescription || path.basename(exePath, '.exe');
+        
+        return {
+          success: true,
+          data: {
+            name: appName,
+            processName: processName.toLowerCase(),
+            path: exePath,
+            iconPath: fileInfo.IconPath || exePath,
+          }
+        };
+      }
+
+      // 如果 PowerShell 失败，使用基本文件名
+      const fileName = path.basename(exePath);
+      return {
+        success: true,
+        data: {
+          name: path.basename(exePath, '.exe'),
+          processName: fileName.toLowerCase(),
+          path: exePath,
+          iconPath: exePath,
+        }
+      };
+    } catch (error: any) {
+      console.error('Error selecting exe file:', error);
+      return { success: false, message: error.message || '获取文件信息失败' };
+    }
+  });
+
+  // 手动添加应用
+  ipcMain.handle('add-app', async (_, appData: { name: string; processName: string; path?: string; category?: string; iconPath?: string }) => {
+    if (!database) return { success: false, message: 'Database not initialized' };
+    try {
+      // 生成应用ID（基于进程名和路径，与 appMonitor 保持一致）
+      const crypto = require('crypto');
+      const normalizedProcessName = appData.processName.toLowerCase();
+      const normalizedPath = (appData.path || '').toLowerCase();
+      // 使用与 appMonitor 相同的生成方式（不包含下划线）
+      const appId = crypto.createHash('md5').update(`${normalizedProcessName}${normalizedPath}`).digest('hex').substring(0, 16);
+
+      // 检查是否已存在
+      const existing = await database.getAppById(appId);
+      if (existing) {
+        return { success: false, message: '应用已存在（相同的进程名和路径）' };
+      }
+
+      // 保存应用
+      const success = await database.saveApp({
+        id: appId,
+        name: appData.name,
+        processName: normalizedProcessName,
+        path: appData.path || '',
+        category: appData.category || 'Other',
+        iconPath: appData.iconPath || appData.path || undefined,
+        isSystemApp: 0,
+        isWhitelist: 0,
+        isBlacklist: 0,
+      });
+
+      if (success) {
+        // 添加到进程映射表
+        await database.addAppProcess(appId, normalizedProcessName, true);
+        return { success: true, message: '应用添加成功' };
+      }
+      return { success: false, message: '添加失败' };
+    } catch (error: any) {
+      console.error('Error adding app:', error);
+      return { success: false, message: error.message || '添加失败' };
+    }
+  });
+
       // 扫描 Windows 应用
       ipcMain.handle('scan-windows-apps', async () => {
         if (!appScanner) return { success: false, count: 0, message: 'App scanner not initialized' };

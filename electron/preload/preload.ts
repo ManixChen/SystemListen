@@ -5,6 +5,8 @@ export interface ElectronAPI {
   getActiveApp: () => Promise<any>;
   getApps: () => Promise<any[]>;
   scanWindowsApps: () => Promise<{ success: boolean; count: number; message: string }>;
+  selectExeFile: () => Promise<{ success: boolean; data?: { name: string; processName: string; path: string; iconPath: string }; message?: string }>;
+  addApp: (appData: { name: string; processName: string; path?: string; category?: string; iconPath?: string }) => Promise<{ success: boolean; message?: string }>;
   getUsageStats: (startDate: string, endDate: string) => Promise<any[]>;
   updateAppCategory: (appId: string, category: string, subCategory?: string) => Promise<boolean>;
   batchUpdateAppCategory: (appIds: string[], category: string, subCategory?: string) => Promise<boolean>;
@@ -39,6 +41,9 @@ const electronAPI = {
   getActiveApp: () => ipcRenderer.invoke('get-active-app'),
   getApps: () => ipcRenderer.invoke('get-apps'),
   scanWindowsApps: () => ipcRenderer.invoke('scan-windows-apps'),
+  selectExeFile: () => ipcRenderer.invoke('select-exe-file'),
+  addApp: (appData: { name: string; processName: string; path?: string; category?: string; iconPath?: string }) =>
+    ipcRenderer.invoke('add-app', appData),
   getUsageStats: (startDate: string, endDate: string) =>
     ipcRenderer.invoke('get-usage-stats', startDate, endDate),
   updateAppCategory: (appId: string, category: string, subCategory?: string) =>

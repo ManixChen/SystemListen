@@ -38,6 +38,7 @@ import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import DeleteIcon from '@mui/icons-material/Delete';
 import ViewModuleIcon from '@mui/icons-material/ViewModule';
 import ViewListIcon from '@mui/icons-material/ViewList';
+import AddIcon from '@mui/icons-material/Add';
 import { useAppStore, App } from '../../stores/appStore';
 import { useAuthStore } from '../../stores/authStore';
 
@@ -51,9 +52,18 @@ function AppList() {
   const [selectedApp, setSelectedApp] = useState<App | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [addAppDialogOpen, setAddAppDialogOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [scanning, setScanning] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [newAppData, setNewAppData] = useState({
+    name: '',
+    processName: '',
+    path: '',
+    category: 'Other',
+    iconPath: '',
+  });
+  const [selectingFile, setSelectingFile] = useState(false);
   const [selectedLetter, setSelectedLetter] = useState<string | null>(null);
   const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
     open: false,
@@ -175,6 +185,82 @@ function AppList() {
     }
     setDeleteDialogOpen(false);
     setSelectedApp(null);
+  };
+
+  const handleSelectFile = async () => {
+    if (!window.electronAPI || !window.electronAPI.selectExeFile) {
+      setSnackbar({ open: true, message: '文件选择功能不可用', severity: 'error' });
+      return;
+    }
+
+    setSelectingFile(true);
+    try {
+      const result = await window.electronAPI.selectExeFile();
+      if (result.success && result.data) {
+        setNewAppData({
+          name: result.data.name || '',
+          processName: result.data.processName || '',
+          path: result.data.path || '',
+          category: newAppData.category, // 保留用户选择的分类
+          iconPath: result.data.iconPath || result.data.path || '',
+        });
+        setSnackbar({ open: true, message: '文件选择成功，信息已自动填充', severity: 'success' });
+      } else {
+        if (result.message !== '未选择文件') {
+          setSnackbar({ open: true, message: result.message || '选择文件失败', severity: 'error' });
+        }
+      }
+    } catch (error) {
+      console.error('Error selecting file:', error);
+      setSnackbar({ 
+        open: true, 
+        message: `选择文件失败: ${error}`, 
+        severity: 'error' 
+      });
+    } finally {
+      setSelectingFile(false);
+    }
+  };
+
+  const handleAddApp = async () => {
+    if (!newAppData.name || !newAppData.processName) {
+      setSnackbar({ open: true, message: '请填写应用名称和进程名，或点击"选择应用程序"按钮自动填充', severity: 'error' });
+      return;
+    }
+
+    try {
+      if (window.electronAPI && window.electronAPI.addApp) {
+        const result = await window.electronAPI.addApp({
+          name: newAppData.name,
+          processName: newAppData.processName,
+          path: newAppData.path || '',
+          category: newAppData.category,
+          iconPath: newAppData.iconPath || newAppData.path || '',
+        });
+        
+        if (result.success) {
+          setSnackbar({ open: true, message: '应用添加成功', severity: 'success' });
+          setAddAppDialogOpen(false);
+          setNewAppData({
+            name: '',
+            processName: '',
+            path: '',
+            category: 'Other',
+            iconPath: '',
+          });
+          await loadApps();
+        } else {
+          setSnackbar({ open: true, message: result.message || '添加失败', severity: 'error' });
+        }
+      }
+    } catch (error) {
+      console.error('Error adding app:', error);
+      setSnackbar({ 
+        open: true, 
+        message: `添加失败: ${error}`, 
+        severity: 'error' 
+      });
+    }
   };
 
   const handleScanApps = async () => {
@@ -333,6 +419,24 @@ function AppList() {
           >
             {scanning ? '扫描中...' : '扫描 Windows 应用'}
           </Button>
+          {hasPermission('edit') && (
+            <Button
+              variant="outlined"
+              startIcon={<AddIcon />}
+              onClick={() => {
+                setNewAppData({
+                  name: '',
+                  processName: '',
+                  path: '',
+                  category: 'Other',
+                  iconPath: '',
+                });
+                setAddAppDialogOpen(true);
+              }}
+            >
+              手动添加应用
+            </Button>
+          )}
         </Box>
       </Box>
       
@@ -619,6 +723,82 @@ function AppList() {
           <Button onClick={() => setDeleteDialogOpen(false)}>取消</Button>
           <Button onClick={handleConfirmDelete} variant="contained" color="error">
             删除
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 手动添加应用对话框 */}
+      <Dialog open={addAppDialogOpen} onClose={() => setAddAppDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>手动添加应用</DialogTitle>
+        <DialogContent>
+          <Box sx={{ mb: 2, mt: 1 }}>
+            <Button
+              variant="outlined"
+              fullWidth
+              startIcon={<AddIcon />}
+              onClick={handleSelectFile}
+              disabled={selectingFile}
+              sx={{ mb: 2 }}
+            >
+              {selectingFile ? '正在选择...' : '选择应用程序（推荐）'}
+            </Button>
+            <Typography variant="caption" color="textSecondary" sx={{ display: 'block', textAlign: 'center' }}>
+              点击按钮选择 .exe 文件，系统将自动填充应用信息
+            </Typography>
+          </Box>
+          
+          <TextField
+            fullWidth
+            label="应用名称"
+            value={newAppData.name}
+            onChange={(e) => setNewAppData({ ...newAppData, name: e.target.value })}
+            margin="normal"
+            required
+            helperText="应用的显示名称（选择文件后自动填充）"
+          />
+          <TextField
+            fullWidth
+            label="进程名"
+            value={newAppData.processName}
+            onChange={(e) => setNewAppData({ ...newAppData, processName: e.target.value })}
+            margin="normal"
+            required
+            helperText="例如: notepad.exe（选择文件后自动填充）"
+          />
+          <TextField
+            fullWidth
+            label="应用路径"
+            value={newAppData.path}
+            onChange={(e) => setNewAppData({ ...newAppData, path: e.target.value })}
+            margin="normal"
+            helperText="可执行文件的完整路径（选择文件后自动填充）"
+            InputProps={{
+              readOnly: true,
+            }}
+          />
+          <FormControl fullWidth margin="normal">
+            <InputLabel>分类</InputLabel>
+            <Select
+              value={newAppData.category}
+              onChange={(e) => setNewAppData({ ...newAppData, category: e.target.value })}
+              label="分类"
+            >
+              {categories.map((cat) => (
+                <MenuItem key={cat} value={cat}>
+                  {cat}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAddAppDialogOpen(false)}>取消</Button>
+          <Button 
+            onClick={handleAddApp} 
+            variant="contained"
+            disabled={!newAppData.name || !newAppData.processName}
+          >
+            添加
           </Button>
         </DialogActions>
       </Dialog>
