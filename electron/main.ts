@@ -5,6 +5,8 @@ import { Database } from './main/database';
 import { AppLocker } from './main/appLocker';
 import { WindowsAppScanner } from './main/windowsAppScanner';
 import { EmailService } from './main/emailService';
+import { createTray, updateTrayWindow } from './main/trayManager';
+import { setupAutoStart } from './main/autoStart';
 
 // 错误处理
 process.on('uncaughtException', (error: Error) => {
@@ -24,6 +26,7 @@ let database: Database | null = null;
 let appLocker: AppLocker | null = null;
 let appScanner: WindowsAppScanner | null = null;
 let emailService: EmailService | null = null;
+let isQuitting = false;
 
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
@@ -62,9 +65,19 @@ function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
     },
-    titleBarStyle: 'default',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    frame: true,
+    autoHideMenuBar: true, // 隐藏菜单栏
     show: false, // 先不显示，等加载完成后再显示
+    icon: process.platform === 'win32' 
+      ? path.join(__dirname, '../build/icon.ico')
+      : undefined,
   });
+
+  // 隐藏默认菜单栏（Windows/Linux）
+  if (process.platform !== 'darwin') {
+    mainWindow.setMenuBarVisibility(false);
+  }
 
   // 窗口准备好后显示
   mainWindow.once('ready-to-show', () => {
@@ -84,6 +97,34 @@ function createWindow() {
       mainWindow?.loadFile(altPath);
     });
   }
+
+  // 处理窗口关闭事件 - 最小化到托盘而不是关闭
+  mainWindow.on('close', (event) => {
+    if (!isQuitting) {
+      event.preventDefault();
+      mainWindow?.hide();
+      // 更新托盘窗口引用
+      updateTrayWindow(mainWindow);
+      // 显示通知（如果支持）
+      if (process.platform === 'win32' && mainWindow) {
+        // Windows 托盘通知
+        try {
+          const { Notification } = require('electron');
+          if (Notification.isSupported()) {
+            new Notification({
+              title: 'SystemListen',
+              body: '应用已最小化到系统托盘',
+            }).show();
+          }
+        } catch (e) {
+          // 忽略错误
+        }
+      }
+    } else {
+      mainWindow = null;
+      (global as any).mainWindow = null;
+    }
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -170,6 +211,17 @@ app.whenReady().then(async () => {
     } else {
       console.log(`Found ${existingApps.length} existing apps in database, skipping initial scan`);
     }
+    // 创建系统托盘
+    createTray(mainWindow);
+    
+    // 设置自启动
+    setupAutoStart();
+    
+    // 防止从任务管理器关闭（Windows）
+    if (process.platform === 'win32') {
+      preventTaskManagerKill();
+    }
+    
     console.log('=== SystemListen Started Successfully ===');
   } catch (error) {
     console.error('Failed to initialize app:', error);
@@ -186,9 +238,9 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  // 不退出应用，保持后台运行
+  // 应用会最小化到系统托盘
+  // 只有通过托盘菜单的"退出"选项才能退出
 });
 
 app.on('before-quit', () => {
@@ -812,5 +864,44 @@ function setupIpcHandlers() {
         if (!database) return false;
         return await database.updateUserEmail(userId, email);
       });
+}
+
+// 防止从任务管理器关闭（Windows）
+function preventTaskManagerKill() {
+  try {
+    // 监听进程退出信号，但不真正退出
+    process.on('SIGTERM', () => {
+      console.log('Received SIGTERM, preventing termination');
+      // 不退出，继续运行
+    });
+
+    process.on('SIGINT', () => {
+      console.log('Received SIGINT, preventing termination');
+      // 不退出，继续运行
+    });
+
+    // 尝试隐藏进程（需要管理员权限）
+    // 注意：这只是一个基本的防护，真正的防护需要更复杂的实现
+    // 可以考虑使用Windows服务或者更底层的防护机制
+    console.log('Task manager kill prevention enabled (basic)');
+    
+    // 设置应用不可被任务管理器结束（需要管理员权限）
+    // 这是一个简单的实现，真正的防护需要更复杂的机制
+    if (process.platform === 'win32') {
+      // Windows: 可以尝试设置进程优先级或使用其他防护机制
+      try {
+        // 使用 os 模块设置优先级（需要管理员权限）
+        const os = require('os');
+        if (os.setPriority && typeof os.setPriority === 'function') {
+          os.setPriority(process.pid, os.constants.priority.PRIORITY_HIGH);
+        }
+      } catch (e) {
+        // 如果没有权限，忽略错误
+        console.log('Cannot set process priority (may need admin rights)');
+      }
+    }
+  } catch (error) {
+    console.error('Failed to setup task manager kill prevention:', error);
+  }
 }
 

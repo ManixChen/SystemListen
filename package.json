@@ -14,7 +14,9 @@
     "rebuild:electron": "electron-rebuild -f -w active-win",
     "preview": "vite preview",
     "pack": "electron-builder",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && electron-builder",
+    "build:timestamp": "node scripts/build-with-timestamp.js",
+    "clean:builds": "node scripts/clean-old-builds.js"
   },
   "keywords": [
     "electron",
@@ -97,7 +99,17 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "SystemListen"
+      "shortcutName": "SystemListen",
+      "runAfterFinish": false,
+      "deleteAppDataOnUninstall": false,
+      "allowElevation": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "createStartMenuShortcut": true,
+      "menuCategory": false,
+      "warningsAsErrors": false,
+      "include": "build/installer.nsh"
     },
     "mac": {
       "target": [

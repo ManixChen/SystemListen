@@ -14,7 +14,24 @@ npm run dev
 
 ## 构建步骤
 
-### 方法一：完整构建（推荐）
+### 方法一：带时间戳的构建（推荐）
+
+这会生成带时间戳的exe文件，并自动清理旧的构建文件（保留最新5个）：
+
+```bash
+npm run build:timestamp
+```
+
+或者使用批处理脚本（Windows）：
+```bash
+build.bat
+```
+
+**生成的文件名格式**：`SystemListen-1.0.0-YYYYMMDDHHmmss-x64.exe`
+
+例如：`SystemListen-1.0.0-20250101120000-x64.exe`（2025年1月1日12:00:00构建）
+
+### 方法二：完整构建（不带时间戳）
 
 这会先构建前端和 Electron 主进程，然后打包成 exe：
 
@@ -22,7 +39,7 @@ npm run dev
 npm run dist
 ```
 
-### 方法二：分步构建
+### 方法三：分步构建
 
 1. **构建前端和主进程**：
 ```bash
@@ -34,12 +51,35 @@ npm run build
 npm run pack
 ```
 
+### 清理旧的构建文件
+
+手动清理旧的构建文件（保留最新5个）：
+
+```bash
+npm run clean:builds
+```
+
 ## 构建输出
 
 构建完成后，exe 文件会在 `release` 目录下：
 
+### 带时间戳构建（推荐）
+
+- **安装程序**：`SystemListen-1.0.0-YYYYMMDDHHmmss-x64.exe` (NSIS 安装包)
+- **便携版**：`SystemListen-1.0.0-YYYYMMDDHHmmss-x64-portable.exe` (无需安装，直接运行)
+
+例如：
+- `SystemListen-1.0.0-20250101120000-x64.exe`
+- `SystemListen-1.0.0-20250101120000-x64-portable.exe`
+
+### 普通构建
+
 - **安装程序**：`SystemListen-1.0.0-x64.exe` (NSIS 安装包)
 - **便携版**：`SystemListen-1.0.0-x64-portable.exe` (无需安装，直接运行)
+
+### 自动清理
+
+使用 `build:timestamp` 构建时，会自动清理旧的构建文件，只保留最新的5个版本。
 
 ## 构建配置说明
 
