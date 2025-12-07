@@ -4,6 +4,7 @@ import { AppMonitor } from './main/appMonitor';
 import { Database } from './main/database';
 import { AppLocker } from './main/appLocker';
 import { WindowsAppScanner } from './main/windowsAppScanner';
+import { EmailService } from './main/emailService';
 
 // 错误处理
 process.on('uncaughtException', (error: Error) => {
@@ -22,6 +23,7 @@ let appMonitor: AppMonitor | null = null;
 let database: Database | null = null;
 let appLocker: AppLocker | null = null;
 let appScanner: WindowsAppScanner | null = null;
+let emailService: EmailService | null = null;
 
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
@@ -124,11 +126,19 @@ app.whenReady().then(async () => {
     
     // 初始化应用监控
     console.log('Initializing app monitor...');
-    appMonitor = new AppMonitor(database);
+    appMonitor = new AppMonitor(database, emailService);
     
+    // 初始化邮件服务
+    console.log('Initializing email service...');
+    emailService = new EmailService(database);
+
+    // 初始化邮件服务
+    console.log('Initializing email service...');
+    emailService = new EmailService(database);
+
     // 初始化应用锁定
     console.log('Initializing app locker...');
-    appLocker = new AppLocker(database, appMonitor);
+    appLocker = new AppLocker(database, appMonitor, emailService);
 
     // 设置 IPC 处理器（在创建窗口之前）
     console.log('Setting up IPC handlers...');
@@ -510,10 +520,10 @@ function setupIpcHandlers() {
   });
 
   // 创建用户
-  ipcMain.handle('create-user', async (_, username: string, password: string, role: 'super_admin' | 'operator', currentUserId?: number) => {
+  ipcMain.handle('create-user', async (_, username: string, password: string, role: 'super_admin' | 'operator', currentUserId?: number, email?: string) => {
     if (!database) return { success: false, message: 'Database not initialized' };
     try {
-      const userId = await database.createUser(username, password, role);
+      const userId = await database.createUser(username, password, role, email);
       if (userId) {
         // 记录操作日志
         if (currentUserId) {
@@ -712,6 +722,13 @@ function setupIpcHandlers() {
             });
           }
 
+          // 发送应用启动通知（异步，不阻塞）
+          if (emailService) {
+            emailService.sendAppLaunchNotification(app.name, app.id).catch(err => {
+              console.error('Failed to send app launch notification:', err);
+            });
+          }
+
           return { success: true, message: '应用已启动' };
         } catch (error) {
           console.error('Error launching app:', error);
@@ -730,6 +747,70 @@ function setupIpcHandlers() {
           console.error('Error deleting app:', error);
           return { success: false, message: `删除失败: ${error}` };
         }
+      });
+
+      // 获取邮件配置
+      ipcMain.handle('get-email-config', async () => {
+        if (!database) return null;
+        return await database.getEmailConfig();
+      });
+
+      // 设置邮件配置
+      ipcMain.handle('set-email-config', async (_, config: any) => {
+        try {
+          if (!database) {
+            console.error('[set-email-config] Database not initialized');
+            return false;
+          }
+          console.log('[set-email-config] Saving config:', { ...config, smtpPassword: '***' });
+          const result = await database.setEmailConfig(config);
+          console.log('[set-email-config] Result:', result);
+          return result;
+        } catch (error) {
+          console.error('[set-email-config] Error:', error);
+          return false;
+        }
+      });
+
+      // 测试邮件服务器连接
+      ipcMain.handle('test-email-connection', async (_, config: any) => {
+        try {
+          if (!emailService) {
+            console.error('[test-email-connection] Email service not initialized');
+            return { success: false, message: '邮件服务未初始化，请重启应用' };
+          }
+          console.log('[test-email-connection] Testing with config:', { ...config, smtpPassword: '***' });
+          const result = await emailService.testEmailConnection(config);
+          console.log('[test-email-connection] Result:', result);
+          return result;
+        } catch (error: any) {
+          console.error('[test-email-connection] Error:', error);
+          return { success: false, message: `测试连接失败: ${error.message || error}` };
+        }
+      });
+
+      // 发送测试邮件
+      ipcMain.handle('send-test-email', async (_, config: any, toEmail: string) => {
+        try {
+          if (!emailService) {
+            console.error('[send-test-email] Email service not initialized');
+            return { success: false, message: '邮件服务未初始化，请重启应用' };
+          }
+          console.log('[send-test-email] Sending to:', toEmail);
+          console.log('[send-test-email] Using config:', { ...config, smtpPassword: '***' });
+          const result = await emailService.sendTestEmail(config, toEmail);
+          console.log('[send-test-email] Result:', result);
+          return result;
+        } catch (error: any) {
+          console.error('[send-test-email] Error:', error);
+          return { success: false, message: `发送测试邮件失败: ${error.message || error}` };
+        }
+      });
+
+      // 更新用户邮箱
+      ipcMain.handle('update-user-email', async (_, userId: number, email: string) => {
+        if (!database) return false;
+        return await database.updateUserEmail(userId, email);
       });
 }
 

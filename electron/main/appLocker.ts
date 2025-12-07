@@ -1,17 +1,21 @@
 import { exec } from 'child_process';
 import { Database, RestrictionRule } from './database';
 import { AppMonitor } from './appMonitor';
+import { EmailService } from './emailService';
 
 export class AppLocker {
   private database: Database;
   private appMonitor: AppMonitor;
+  private emailService: EmailService | null;
   private checkInterval: NodeJS.Timeout | null = null;
   private currentSessionStart: { [appId: string]: number } = {}; // 跟踪每个应用的当前会话开始时间
   private lockedApps: Set<string> = new Set(); // 已锁定并显示锁屏的应用
+  private lastNotificationSent: { [key: string]: number } = {}; // 跟踪上次发送通知的时间，避免重复发送
 
-  constructor(database: Database, appMonitor: AppMonitor) {
+  constructor(database: Database, appMonitor: AppMonitor, emailService?: EmailService | null) {
     this.database = database;
     this.appMonitor = appMonitor;
+    this.emailService = emailService || null;
     this.startChecking();
   }
 
@@ -123,12 +127,19 @@ export class AppLocker {
         if (shouldLock) {
           // 确定锁定原因（根据规则类型）
           let lockReason = 'unknown';
+          let limitType: 'duration' | 'count' | 'time' = 'duration';
+          let currentValue = 0;
+          let limitValue = 0;
+
           if (rule.maxSingleDuration) {
             const sessionStart = this.currentSessionStart[appId];
             if (sessionStart) {
               const currentSessionDuration = Math.floor((Date.now() - sessionStart) / 1000);
               if (currentSessionDuration >= rule.maxSingleDuration) {
                 lockReason = 'single_duration';
+                limitType = 'duration';
+                currentValue = currentSessionDuration;
+                limitValue = rule.maxSingleDuration;
               }
             }
           }
@@ -136,12 +147,18 @@ export class AppLocker {
             const stats = await this.database.getAppRestrictionStats(appId, rule);
             if (stats.usageCount >= rule.maxDailyCount) {
               lockReason = 'daily_count';
+              limitType = 'count';
+              currentValue = stats.usageCount;
+              limitValue = rule.maxDailyCount;
             }
           }
           if (lockReason === 'unknown' && rule.maxDailyDuration) {
             const stats = await this.database.getAppRestrictionStats(appId, rule);
             if (stats.totalDuration >= rule.maxDailyDuration) {
               lockReason = 'daily_duration';
+              limitType = 'duration';
+              currentValue = stats.totalDuration;
+              limitValue = rule.maxDailyDuration;
             }
           }
           if (lockReason === 'unknown' && rule.allowedTimeStart && rule.allowedTimeEnd) {
@@ -149,6 +166,7 @@ export class AppLocker {
             const currentTime = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
             if (currentTime < rule.allowedTimeStart || currentTime > rule.allowedTimeEnd) {
               lockReason = 'time_range';
+              limitType = 'time';
             }
           }
           
@@ -162,6 +180,26 @@ export class AppLocker {
           }
           
           console.log(`[AppLocker] Locking app ${app.name} (${appId}), reason: ${lockReason}, mode: ${effectiveUnlockMode}`);
+          
+          // 发送邮件通知（避免重复发送，每小时最多发送一次）
+          if (this.emailService && lockReason !== 'unknown') {
+            const notificationKey = `${appId}_${lockReason}`;
+            const lastSent = this.lastNotificationSent[notificationKey] || 0;
+            const now = Date.now();
+            // 每小时最多发送一次通知
+            if (now - lastSent > 3600000) {
+              this.emailService.sendLimitReachedNotification(
+                app.name,
+                appId,
+                limitType,
+                currentValue,
+                limitValue
+              ).catch(err => {
+                console.error('Failed to send limit reached notification:', err);
+              });
+              this.lastNotificationSent[notificationKey] = now;
+            }
+          }
           
           // 所有限制类型都显示锁屏窗口
           if (!this.lockedApps.has(appId)) {

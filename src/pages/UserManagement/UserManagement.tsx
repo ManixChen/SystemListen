@@ -34,6 +34,7 @@ interface User {
   id: number;
   username: string;
   role: 'super_admin' | 'operator';
+  email?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -49,6 +50,7 @@ function UserManagement() {
     username: '',
     password: '',
     role: 'operator' as 'super_admin' | 'operator',
+    email: '',
   });
   const [passwordData, setPasswordData] = useState({
     currentPassword: '',
@@ -91,6 +93,7 @@ function UserManagement() {
         username: user.username,
         password: '',
         role: user.role,
+        email: user.email || '',
       });
     } else {
       setSelectedUser(null);
@@ -98,6 +101,7 @@ function UserManagement() {
         username: '',
         password: '',
         role: 'operator',
+        email: '',
       });
     }
     setDialogOpen(true);
@@ -110,6 +114,7 @@ function UserManagement() {
       username: '',
       password: '',
       role: 'operator',
+      email: '',
     });
   };
 
@@ -121,11 +126,15 @@ function UserManagement() {
 
     try {
       if (selectedUser) {
-        // 更新用户角色
+        // 更新用户角色和邮箱
         if (window.electronAPI && window.electronAPI.updateUserRole && currentUser) {
           const result = await window.electronAPI.updateUserRole(selectedUser.id, formData.role, currentUser.id);
           if (result.success) {
-            showSnackbar('用户角色更新成功', 'success');
+            // 更新邮箱
+            if (window.electronAPI && window.electronAPI.updateUserEmail) {
+              await window.electronAPI.updateUserEmail(selectedUser.id, formData.email);
+            }
+            showSnackbar('用户信息更新成功', 'success');
             loadUsers();
             handleCloseDialog();
           } else {
@@ -135,7 +144,13 @@ function UserManagement() {
       } else {
         // 创建新用户
         if (window.electronAPI && window.electronAPI.createUser && currentUser) {
-          const result = await window.electronAPI.createUser(formData.username, formData.password, formData.role, currentUser.id);
+          const result = await window.electronAPI.createUser(
+            formData.username,
+            formData.password,
+            formData.role,
+            currentUser.id,
+            formData.email
+          );
           if (result.success) {
             showSnackbar('用户创建成功', 'success');
             loadUsers();
@@ -272,6 +287,7 @@ function UserManagement() {
             <TableRow>
               <TableCell>用户名</TableCell>
               <TableCell>角色</TableCell>
+              <TableCell>邮箱</TableCell>
               <TableCell>创建时间</TableCell>
               <TableCell align="right">操作</TableCell>
             </TableRow>
@@ -286,6 +302,13 @@ function UserManagement() {
                     color={user.role === 'super_admin' ? 'primary' : 'default'}
                     size="small"
                   />
+                </TableCell>
+                <TableCell>
+                  {user.email || (
+                    <Typography variant="body2" color="textSecondary" component="span">
+                      未设置
+                    </Typography>
+                  )}
                 </TableCell>
                 <TableCell>
                   {new Date(user.createdAt).toLocaleString('zh-CN')}
@@ -357,6 +380,15 @@ function UserManagement() {
               <MenuItem value="operator">操作员</MenuItem>
             </Select>
           </FormControl>
+          <TextField
+            fullWidth
+            label="邮箱（可选）"
+            type="email"
+            value={formData.email}
+            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+            margin="normal"
+            helperText="管理员邮箱用于接收应用使用限制通知邮件"
+          />
         </DialogContent>
         <DialogActions>
           <Button onClick={handleCloseDialog}>取消</Button>

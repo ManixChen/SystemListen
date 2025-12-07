@@ -1,6 +1,7 @@
 import activeWin from 'active-win';
 import si from 'systeminformation';
 import { Database } from './database';
+import { EmailService } from './emailService';
 
 export interface ActiveApp {
   id: string;
@@ -14,6 +15,7 @@ export interface ActiveApp {
 
 export class AppMonitor {
   private database: Database;
+  private emailService: EmailService | null;
   private monitoringInterval: NodeJS.Timeout | null = null;
   private processCheckInterval: NodeJS.Timeout | null = null;
   private currentApp: ActiveApp | null = null;
@@ -23,9 +25,11 @@ export class AppMonitor {
   private activeWinAvailable: boolean = true; // 标记 active-win 是否可用
   private trackedProcesses: Map<string, { appId: string; pid: number }> = new Map(); // 进程名_PID -> 应用信息
   private appSessions: Map<string, { logId: number; startTime: number; processCount: number }> = new Map(); // 应用ID -> 会话信息
+  private lastAppLaunchNotification: Map<string, number> = new Map(); // 应用ID -> 上次发送通知的时间，避免重复发送
 
-  constructor(database: Database) {
+  constructor(database: Database, emailService?: EmailService | null) {
     this.database = database;
+    this.emailService = emailService || null;
     // 检查 active-win 是否可用
     this.checkActiveWinAvailability();
     // 延迟启动监控，确保数据库已初始化
@@ -605,6 +609,19 @@ export class AppMonitor {
 
         this.appSessions.set(appId, { logId, startTime, processCount: 1 });
         console.log(`[AppMonitor] App session started: ${app.name} (${processName}), PID: ${proc.pid}, logId: ${logId}, startTime: ${new Date(startTime).toLocaleTimeString()}`);
+        
+        // 发送应用启动邮件通知（避免重复发送，5分钟内最多发送一次）
+        if (this.emailService && app) {
+          const lastSent = this.lastAppLaunchNotification.get(appId) || 0;
+          const now = Date.now();
+          // 5分钟内最多发送一次通知
+          if (now - lastSent > 300000) {
+            this.emailService.sendAppLaunchNotification(app.name, appId).catch(err => {
+              console.error('[AppMonitor] Failed to send app launch notification:', err);
+            });
+            this.lastAppLaunchNotification.set(appId, now);
+          }
+        }
       } else {
         // 该应用已经有运行会话，只增加进程计数
         const session = this.appSessions.get(appId)!;

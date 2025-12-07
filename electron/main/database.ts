@@ -51,8 +51,24 @@ export interface User {
   username: string;
   password: string; // 存储加密后的密码
   role: 'super_admin' | 'operator'; // 超管或操作员
+  email?: string; // 用户邮箱
   createdAt: number;
   updatedAt: number;
+}
+
+export interface EmailConfig {
+  id?: number;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUser: string;
+  smtpPassword: string;
+  fromEmail: string;
+  fromName?: string;
+  notifyOnAppLaunch: boolean;
+  notifyOnLimitReached: boolean;
+  createdAt?: number;
+  updatedAt?: number;
 }
 
 export interface PasswordHistory {
@@ -364,6 +380,34 @@ export class Database {
     this.db.run(`
       CREATE INDEX IF NOT EXISTS idx_user_activity_logs_created_at ON user_activity_logs(created_at);
     `);
+
+    // 邮件配置表
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS email_config (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        smtp_host TEXT NOT NULL,
+        smtp_port INTEGER NOT NULL,
+        smtp_secure INTEGER DEFAULT 0,
+        smtp_user TEXT NOT NULL,
+        smtp_password TEXT,
+        from_email TEXT NOT NULL,
+        from_name TEXT,
+        notify_on_app_launch INTEGER DEFAULT 0,
+        notify_on_limit_reached INTEGER DEFAULT 1,
+        created_at INTEGER,
+        updated_at INTEGER
+      );
+    `);
+
+    // 尝试添加用户邮箱字段（如果表已存在且没有该字段）
+    try {
+      this.db.run(`ALTER TABLE users ADD COLUMN email TEXT;`);
+    } catch (e: any) {
+      // 如果列已存在，忽略错误
+      if (!e.message || !e.message.includes('duplicate column')) {
+        console.log('Note: email column may already exist in users table');
+      }
+    }
 
     // 初始化默认管理员账号（如果不存在）
     this.initDefaultAdmin();
@@ -1348,6 +1392,7 @@ export class Database {
           username: row.username,
           password: row.password,
           role: row.role as 'super_admin' | 'operator',
+          email: row.email || undefined,
           createdAt: row.created_at,
           updatedAt: row.updated_at,
         });
@@ -1378,6 +1423,7 @@ export class Database {
           username: row.username,
           password: row.password,
           role: row.role as 'super_admin' | 'operator',
+          email: row.email || undefined,
           createdAt: row.created_at,
           updatedAt: row.updated_at,
         };
@@ -1408,6 +1454,7 @@ export class Database {
           username: row.username,
           password: row.password,
           role: row.role as 'super_admin' | 'operator',
+          email: row.email || undefined,
           createdAt: row.created_at,
           updatedAt: row.updated_at,
         };
@@ -1423,7 +1470,7 @@ export class Database {
   /**
    * 创建用户
    */
-  async createUser(username: string, password: string, role: 'super_admin' | 'operator'): Promise<number | null> {
+  async createUser(username: string, password: string, role: 'super_admin' | 'operator', email?: string): Promise<number | null> {
     try {
       await this.ensureInitialized();
       if (!this.db) return null;
@@ -1439,10 +1486,10 @@ export class Database {
       const now = Date.now();
 
       const stmt = this.db.prepare(`
-        INSERT INTO users (username, password, role, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO users (username, password, role, email, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
       `);
-      stmt.run([username, hashedPassword, role, now, now]);
+      stmt.run([username, hashedPassword, role, email || null, now, now]);
       stmt.free();
 
       // 获取新创建的用户ID
@@ -1516,6 +1563,29 @@ export class Database {
       return true;
     } catch (error) {
       console.error('Error updating user role:', error);
+      return false;
+    }
+  }
+
+  /**
+   * 更新用户邮箱
+   */
+  async updateUserEmail(userId: number, email: string): Promise<boolean> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return false;
+
+      const now = Date.now();
+      const stmt = this.db.prepare(`
+        UPDATE users SET email = ?, updated_at = ? WHERE id = ?
+      `);
+      stmt.run([email || null, now, userId]);
+      stmt.free();
+
+      this.save();
+      return true;
+    } catch (error) {
+      console.error('Error updating user email:', error);
       return false;
     }
   }
@@ -1734,6 +1804,148 @@ export class Database {
       this.save();
       this.db.close();
       this.db = null;
+    }
+  }
+
+  /**
+   * 获取邮件配置
+   */
+  async getEmailConfig(): Promise<EmailConfig | null> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return null;
+
+      const stmt = this.db.prepare('SELECT * FROM email_config ORDER BY id DESC LIMIT 1');
+      
+      if (stmt.step()) {
+        const row = stmt.getAsObject() as any;
+        stmt.free();
+        return {
+          id: row.id,
+          smtpHost: row.smtp_host,
+          smtpPort: row.smtp_port,
+          smtpSecure: row.smtp_secure === 1,
+          smtpUser: row.smtp_user,
+          smtpPassword: row.smtp_password || '',
+          fromEmail: row.from_email,
+          fromName: row.from_name || undefined,
+          notifyOnAppLaunch: row.notify_on_app_launch === 1,
+          notifyOnLimitReached: row.notify_on_limit_reached === 1,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        };
+      }
+      stmt.free();
+      return null;
+    } catch (error) {
+      console.error('Error getting email config:', error);
+      return null;
+    }
+  }
+
+  /**
+   * 设置邮件配置
+   */
+  async setEmailConfig(config: EmailConfig): Promise<boolean> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return false;
+
+      const now = Date.now();
+      const existing = await this.getEmailConfig();
+
+      if (existing && existing.id) {
+        // 更新现有配置
+        const stmt = this.db.prepare(`
+          UPDATE email_config SET
+            smtp_host = ?,
+            smtp_port = ?,
+            smtp_secure = ?,
+            smtp_user = ?,
+            smtp_password = ?,
+            from_email = ?,
+            from_name = ?,
+            notify_on_app_launch = ?,
+            notify_on_limit_reached = ?,
+            updated_at = ?
+          WHERE id = ?
+        `);
+        stmt.run([
+          config.smtpHost,
+          config.smtpPort,
+          config.smtpSecure ? 1 : 0,
+          config.smtpUser,
+          config.smtpPassword,
+          config.fromEmail,
+          config.fromName || null,
+          config.notifyOnAppLaunch ? 1 : 0,
+          config.notifyOnLimitReached ? 1 : 0,
+          now,
+          existing.id,
+        ]);
+        stmt.free();
+      } else {
+        // 创建新配置
+        const stmt = this.db.prepare(`
+          INSERT INTO email_config (
+            smtp_host, smtp_port, smtp_secure, smtp_user, smtp_password,
+            from_email, from_name, notify_on_app_launch, notify_on_limit_reached,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        stmt.run([
+          config.smtpHost,
+          config.smtpPort,
+          config.smtpSecure ? 1 : 0,
+          config.smtpUser,
+          config.smtpPassword,
+          config.fromEmail,
+          config.fromName || null,
+          config.notifyOnAppLaunch ? 1 : 0,
+          config.notifyOnLimitReached ? 1 : 0,
+          now,
+          now,
+        ]);
+        stmt.free();
+      }
+
+      this.save();
+      return true;
+    } catch (error) {
+      console.error('Error setting email config:', error);
+      return false;
+    }
+  }
+
+  /**
+   * 获取所有管理员用户（用于发送邮件通知）
+   */
+  async getAdminUsers(): Promise<User[]> {
+    try {
+      await this.ensureInitialized();
+      if (!this.db) return [];
+
+      const stmt = this.db.prepare('SELECT * FROM users WHERE role = ? AND email IS NOT NULL AND email != ""');
+      stmt.bind(['super_admin']);
+      const admins: User[] = [];
+
+      while (stmt.step()) {
+        const row = stmt.getAsObject() as any;
+        admins.push({
+          id: row.id,
+          username: row.username,
+          password: row.password,
+          role: row.role as 'super_admin' | 'operator',
+          email: row.email || undefined,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        });
+      }
+      stmt.free();
+      return admins;
+    } catch (error) {
+      console.error('Error getting admin users:', error);
+      return [];
     }
   }
 }
