@@ -34,7 +34,7 @@ function Categories() {
 
   return (
     <Box>
-      <Typography variant="h4" gutterBottom>
+      <Typography variant="h4" gutterBottom sx={{ color: '#000', fontWeight: 700 }}>
         分类管理
       </Typography>
       <Grid container spacing={3} sx={{ mt: 2 }}>

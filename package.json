@@ -16,7 +16,9 @@
     "pack": "electron-builder",
     "dist": "npm run build && electron-builder",
     "build:timestamp": "node scripts/build-with-timestamp.js",
-    "clean:builds": "node scripts/clean-old-builds.js"
+    "clean:builds": "node scripts/clean-old-builds.js",
+    "clean:release": "node scripts/clean-release.js",
+    "pack:clean": "npm run clean:release && npm run pack"
   },
   "keywords": [
     "electron",
@@ -69,7 +71,19 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
-      "package.json"
+      "package.json",
+      "!**/*.map",
+      "!**/*.md",
+      "!**/*.ts",
+      "!**/tsconfig.json",
+      "!**/.git",
+      "!**/.gitignore",
+      "!**/node_modules/**/*",
+      "!**/src/**/*",
+      "!**/electron/**/*.ts",
+      "!**/scripts/**/*",
+      "!**/release/**/*",
+      "!**/help/**/*"
     ],
     "asarUnpack": [
       "node_modules/active-win/**/*",
@@ -83,33 +97,27 @@
           "arch": [
             "x64"
           ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
         }
       ],
-      "artifactName": "${productName}-${version}-${arch}.${ext}",
-      "requestedExecutionLevel": "asInvoker"
+      "artifactName": "SystemListen-1.0.0-20260103132412-${arch}.${ext}",
+      "requestedExecutionLevel": "asInvoker",
+      "signAndEditExecutable": false,
+      "verifyUpdateCodeSignature": false,
+      "compression": "maximum"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "SystemListen",
       "runAfterFinish": false,
       "deleteAppDataOnUninstall": false,
-      "allowElevation": true,
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "installerHeaderIcon": "build/icon.ico",
-      "createStartMenuShortcut": true,
       "menuCategory": false,
       "warningsAsErrors": false,
-      "include": "build/installer.nsh"
+      "include": "build/installer.nsh",
+      "displayLanguageSelector": true
     },
     "mac": {
       "target": [

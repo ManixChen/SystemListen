@@ -33,7 +33,7 @@ function Statistics() {
 
   return (
     <Box>
-      <Typography variant="h4" gutterBottom>
+      <Typography variant="h4" gutterBottom sx={{ color: '#000', fontWeight: 700 }}>
         统计分析
       </Typography>
       <Card sx={{ mt: 3 }}>

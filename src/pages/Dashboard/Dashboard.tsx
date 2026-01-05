@@ -12,9 +12,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  Paper,
   Chip,
-  Divider,
 } from '@mui/material';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import AppsIcon from '@mui/icons-material/Apps';
@@ -110,22 +108,52 @@ function Dashboard() {
 
   return (
     <Box>
-      <Typography variant="h4" gutterBottom>
+      <Typography
+        variant="h4"
+        gutterBottom
+        sx={{
+          fontWeight: 700,
+          mb: 4,
+          color: '#000',
+        }}
+      >
         仪表盘
       </Typography>
       
       {/* 统计卡片 - 统一高度 */}
-      <Grid container spacing={3} sx={{ mt: 2 }}>
+      <Grid container spacing={{ xs: 2, sm: 3, md: 3 }} sx={{ mt: 2 }}>
         <Grid item xs={12} sm={6} md={3}>
-          <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 140 }}>
+          <Card
+            sx={{
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.1) 0%, rgba(139, 92, 246, 0.1) 100%)',
+              border: '1px solid rgba(99, 102, 241, 0.2)',
+            }}
+          >
+            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 3 }}>
               <Box display="flex" alignItems="center" mb={2}>
-                <AccessTimeIcon color="primary" sx={{ mr: 1, fontSize: 40 }} />
+                <Box
+                  sx={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: 3,
+                    background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    mr: 2,
+                    boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)',
+                  }}
+                >
+                  <AccessTimeIcon sx={{ fontSize: 28, color: 'white' }} />
+                </Box>
                 <Box flex={1}>
-                  <Typography color="textSecondary" variant="body2" gutterBottom>
+                  <Typography color="textSecondary" variant="body2" gutterBottom sx={{ fontWeight: 500 }}>
                     今日使用时长
                   </Typography>
-                  <Typography variant="h5" fontWeight="bold">
+                  <Typography variant="h5" fontWeight={700} sx={{ color: 'primary.main' }}>
                     {formatDuration(totalTodayUsage)}
                   </Typography>
                 </Box>
@@ -135,15 +163,37 @@ function Dashboard() {
         </Grid>
         
         <Grid item xs={12} sm={6} md={3}>
-          <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 140 }}>
+          <Card
+            sx={{
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              background: 'linear-gradient(135deg, rgba(236, 72, 153, 0.1) 0%, rgba(244, 114, 182, 0.1) 100%)',
+              border: '1px solid rgba(236, 72, 153, 0.2)',
+            }}
+          >
+            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 3 }}>
               <Box display="flex" alignItems="center" mb={2}>
-                <AppsIcon color="primary" sx={{ mr: 1, fontSize: 40 }} />
+                <Box
+                  sx={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: 3,
+                    background: 'linear-gradient(135deg, #ec4899 0%, #f472b6 100%)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    mr: 2,
+                    boxShadow: '0 4px 12px rgba(236, 72, 153, 0.3)',
+                  }}
+                >
+                  <AppsIcon sx={{ fontSize: 28, color: 'white' }} />
+                </Box>
                 <Box flex={1}>
-                  <Typography color="textSecondary" variant="body2" gutterBottom>
+                  <Typography color="textSecondary" variant="body2" gutterBottom sx={{ fontWeight: 500 }}>
                     应用总数
                   </Typography>
-                  <Typography variant="h5" fontWeight="bold">
+                  <Typography variant="h5" fontWeight={700} sx={{ color: 'secondary.main' }}>
                     {totalApps}
                   </Typography>
                 </Box>
@@ -153,15 +203,37 @@ function Dashboard() {
         </Grid>
         
         <Grid item xs={12} sm={6} md={3}>
-          <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 140 }}>
+          <Card
+            sx={{
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              background: 'linear-gradient(135deg, rgba(34, 197, 94, 0.1) 0%, rgba(74, 222, 128, 0.1) 100%)',
+              border: '1px solid rgba(34, 197, 94, 0.2)',
+            }}
+          >
+            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 3 }}>
               <Box display="flex" alignItems="center" mb={2}>
-                <TrendingUpIcon color="primary" sx={{ mr: 1, fontSize: 40 }} />
+                <Box
+                  sx={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: 3,
+                    background: 'linear-gradient(135deg, #22c55e 0%, #4ade80 100%)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    mr: 2,
+                    boxShadow: '0 4px 12px rgba(34, 197, 94, 0.3)',
+                  }}
+                >
+                  <TrendingUpIcon sx={{ fontSize: 28, color: 'white' }} />
+                </Box>
                 <Box flex={1}>
-                  <Typography color="textSecondary" variant="body2" gutterBottom>
+                  <Typography color="textSecondary" variant="body2" gutterBottom sx={{ fontWeight: 500 }}>
                     当前运行
                   </Typography>
-                  <Typography variant="h5" fontWeight="bold">
+                  <Typography variant="h5" fontWeight={700} sx={{ color: '#22c55e' }}>
                     {activeAppsCount}
                   </Typography>
                 </Box>
@@ -171,23 +243,46 @@ function Dashboard() {
         </Grid>
         
         <Grid item xs={12} sm={6} md={3}>
-          <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 140 }}>
+          <Card
+            sx={{
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              background: 'linear-gradient(135deg, rgba(251, 191, 36, 0.1) 0%, rgba(253, 224, 71, 0.1) 100%)',
+              border: '1px solid rgba(251, 191, 36, 0.2)',
+            }}
+          >
+            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 3 }}>
               <Box display="flex" alignItems="center" mb={2}>
-                <PersonIcon color="primary" sx={{ mr: 1, fontSize: 40 }} />
-                <Box flex={1}>
-                  <Typography color="textSecondary" variant="body2" gutterBottom>
+                <Box
+                  sx={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: 3,
+                    background: 'linear-gradient(135deg, #fbbf24 0%, #fde047 100%)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    mr: 2,
+                    boxShadow: '0 4px 12px rgba(251, 191, 36, 0.3)',
+                  }}
+                >
+                  <PersonIcon sx={{ fontSize: 28, color: 'white' }} />
+                </Box>
+                <Box flex={1} minWidth={0}>
+                  <Typography color="textSecondary" variant="body2" gutterBottom sx={{ fontWeight: 500 }}>
                     当前应用
                   </Typography>
                   <Typography 
                     variant="h6" 
-                    fontWeight="bold"
+                    fontWeight={700}
                     sx={{
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       display: '-webkit-box',
                       WebkitLineClamp: 2,
                       WebkitBoxOrient: 'vertical',
+                      color: '#f59e0b',
                     }}
                   >
                     {activeApp ? activeApp.name : '无'}
@@ -201,63 +296,92 @@ function Dashboard() {
 
       {/* 用户操作日志 */}
       <Box sx={{ mt: 4 }}>
-        <Box display="flex" alignItems="center" mb={2}>
-          <HistoryIcon sx={{ mr: 1, color: 'primary.main' }} />
-          <Typography variant="h5">
+        <Box display="flex" alignItems="center" mb={3}>
+          <Box
+            sx={{
+              width: 40,
+              height: 40,
+              borderRadius: 2,
+              background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              mr: 2,
+              boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)',
+            }}
+          >
+            <HistoryIcon sx={{ fontSize: 20, color: 'white' }} />
+          </Box>
+          <Typography variant="h5" fontWeight={600}>
             操作日志
           </Typography>
         </Box>
-        <Divider sx={{ mb: 2 }} />
-        <TableContainer component={Paper}>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell>时间</TableCell>
-                <TableCell>用户</TableCell>
-                <TableCell>操作</TableCell>
-                <TableCell>详情</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {activityLogs.length === 0 ? (
+        <Card>
+          <TableContainer>
+            <Table>
+              <TableHead>
                 <TableRow>
-                  <TableCell colSpan={4} align="center">
-                    <Typography color="textSecondary" sx={{ py: 3 }}>
-                      暂无操作日志
-                    </Typography>
-                  </TableCell>
+                  <TableCell sx={{ fontWeight: 600, py: 2 }}>时间</TableCell>
+                  <TableCell sx={{ fontWeight: 600, py: 2 }}>用户</TableCell>
+                  <TableCell sx={{ fontWeight: 600, py: 2 }}>操作</TableCell>
+                  <TableCell sx={{ fontWeight: 600, py: 2 }}>详情</TableCell>
                 </TableRow>
-              ) : (
-                activityLogs.map((log) => (
-                  <TableRow key={log.id} hover>
-                    <TableCell>
-                      {new Date(log.createdAt).toLocaleString('zh-CN')}
-                    </TableCell>
-                    <TableCell>
-                      <Chip 
-                        label={log.username} 
-                        size="small" 
-                        color={log.userId === user?.id ? 'primary' : 'default'}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Chip 
-                        label={formatAction(log.action)} 
-                        size="small" 
-                        color={getActionColor(log.action) as any}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2" color="textSecondary">
-                        {log.details || '-'}
+              </TableHead>
+              <TableBody>
+                {activityLogs.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={4} align="center" sx={{ py: 6 }}>
+                      <Typography color="textSecondary" variant="body1">
+                        暂无操作日志
                       </Typography>
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
+                ) : (
+                  activityLogs.map((log, index) => (
+                    <TableRow
+                      key={log.id}
+                      hover
+                      sx={{
+                        transition: 'all 0.2s',
+                        '&:hover': {
+                          background: 'rgba(99, 102, 241, 0.05)',
+                        },
+                        animation: `fadeIn 0.3s ease-out ${index * 0.05}s both`,
+                      }}
+                    >
+                      <TableCell sx={{ py: 2 }}>
+                        <Typography variant="body2">
+                          {new Date(log.createdAt).toLocaleString('zh-CN')}
+                        </Typography>
+                      </TableCell>
+                      <TableCell sx={{ py: 2 }}>
+                        <Chip 
+                          label={log.username} 
+                          size="small" 
+                          color={log.userId === user?.id ? 'primary' : 'default'}
+                          sx={{ fontWeight: 600 }}
+                        />
+                      </TableCell>
+                      <TableCell sx={{ py: 2 }}>
+                        <Chip 
+                          label={formatAction(log.action)} 
+                          size="small" 
+                          color={getActionColor(log.action) as any}
+                          sx={{ fontWeight: 600 }}
+                        />
+                      </TableCell>
+                      <TableCell sx={{ py: 2 }}>
+                        <Typography variant="body2" color="textSecondary">
+                          {log.details || '-'}
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Card>
       </Box>
     </Box>
   );

@@ -88,7 +88,7 @@ function ProcessMonitor() {
   return (
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-        <Typography variant="h4">进程监控</Typography>
+        <Typography variant="h4" sx={{ color: '#000', fontWeight: 700 }}>进程监控</Typography>
         <Box display="flex" gap={2} alignItems="center">
           <TextField
             label="搜索进程"

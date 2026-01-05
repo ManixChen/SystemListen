@@ -34,3 +34,4 @@ release
 *.sqlite
 *.sqlite3
 
+build_info.md

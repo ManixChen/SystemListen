@@ -31,6 +31,8 @@ let isQuitting = false;
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
 function createWindow() {
+  const fs = require('fs');
+  
   // 在开发和生产环境中，preload 都在 dist-electron/preload/preload.js
   // 但在开发环境中，__dirname 是 dist-electron，所以路径应该是相对于 __dirname
   let preloadPath = isDev
@@ -38,20 +40,43 @@ function createWindow() {
     : path.join(app.getAppPath(), 'dist-electron/preload/preload.js');
   
   console.log('Preload path:', preloadPath);
-  const fs = require('fs');
+  console.log('isDev:', isDev);
+  console.log('app.getAppPath():', app.getAppPath());
+  console.log('__dirname:', __dirname);
+  
   const preloadExists = fs.existsSync(preloadPath);
   console.log('Preload exists:', preloadExists);
   
   if (!preloadExists) {
     console.error('Preload file not found at:', preloadPath);
-    // 尝试备用路径
-    const altPreloadPath = isDev
-      ? path.join(__dirname, 'preload/preload.js')
-      : path.join(app.getAppPath(), 'dist-electron/preload/preload.js');
-    console.log('Trying alternative path:', altPreloadPath);
-    if (fs.existsSync(altPreloadPath)) {
-      console.log('Using alternative preload path');
-      preloadPath = altPreloadPath;
+    // 尝试多个备用路径
+    const altPaths = isDev
+      ? [
+          path.join(__dirname, 'preload/preload.js'),
+          path.join(process.cwd(), 'dist-electron/preload/preload.js'),
+        ]
+      : [
+          path.join(app.getAppPath(), 'dist-electron/preload/preload.js'),
+          path.join(process.resourcesPath || '', 'app', 'dist-electron/preload/preload.js'),
+          path.join(process.resourcesPath || '', 'app.asar', 'dist-electron/preload/preload.js'),
+          path.join(__dirname, 'preload/preload.js'),
+        ];
+    
+    for (const altPath of altPaths) {
+      console.log('Trying alternative preload path:', altPath);
+      if (fs.existsSync(altPath)) {
+        console.log('Found preload at:', altPath);
+        preloadPath = altPath;
+        break;
+      }
+    }
+    
+    if (!fs.existsSync(preloadPath)) {
+      console.error('Preload file not found in any location!');
+      dialog.showErrorBox(
+        'Preload 文件未找到',
+        `无法找到 preload.js 文件。\n尝试的路径：\n${preloadPath}\n${altPaths.join('\n')}`
+      );
     }
   }
   
@@ -69,9 +94,9 @@ function createWindow() {
     frame: true,
     autoHideMenuBar: true, // 隐藏菜单栏
     show: false, // 先不显示，等加载完成后再显示
-    icon: process.platform === 'win32' 
-      ? path.join(__dirname, '../build/icon.ico')
-      : undefined,
+    // icon: process.platform === 'win32' 
+    //   ? path.join(__dirname, '../build/icon.ico')
+    //   : undefined, // 图标文件不存在，使用默认图标
   });
 
   // 隐藏默认菜单栏（Windows/Linux）
@@ -89,14 +114,95 @@ function createWindow() {
     mainWindow.webContents.openDevTools();
   } else {
     // 生产环境：从 app 目录加载
+    // 打包后的路径：resources/app.asar/dist/index.html
     const htmlPath = path.join(app.getAppPath(), 'dist', 'index.html');
-    mainWindow.loadFile(htmlPath).catch((err) => {
-      console.error('Failed to load index.html:', err);
+    console.log('Loading HTML from:', htmlPath);
+    console.log('App path:', app.getAppPath());
+    console.log('__dirname:', __dirname);
+    
+    // 检查文件是否存在
+    const fs = require('fs');
+    if (fs.existsSync(htmlPath)) {
+      console.log('HTML file exists, loading...');
+      mainWindow.loadFile(htmlPath).catch((err) => {
+        console.error('Failed to load index.html:', err);
+        // 尝试多个备用路径
+        const altPaths = [
+          path.join(__dirname, '..', 'dist', 'index.html'),
+          path.join(process.resourcesPath || '', 'app', 'dist', 'index.html'),
+          path.join(process.resourcesPath || '', 'app.asar', 'dist', 'index.html'),
+        ];
+        
+        for (const altPath of altPaths) {
+          console.log('Trying alternative path:', altPath);
+          if (fs.existsSync(altPath)) {
+            console.log('Found HTML at alternative path:', altPath);
+            mainWindow?.loadFile(altPath);
+            return;
+          }
+        }
+        
+        // 如果所有路径都失败，显示错误
+        dialog.showErrorBox(
+          '加载失败',
+          `无法找到 index.html 文件。\n尝试的路径：\n${htmlPath}\n${altPaths.join('\n')}`
+        );
+      });
+    } else {
+      console.error('HTML file not found at:', htmlPath);
       // 尝试备用路径
-      const altPath = path.join(__dirname, '..', 'dist', 'index.html');
-      mainWindow?.loadFile(altPath);
-    });
+      const altPaths = [
+        path.join(__dirname, '..', 'dist', 'index.html'),
+        path.join(process.resourcesPath || '', 'app', 'dist', 'index.html'),
+        path.join(process.resourcesPath || '', 'app.asar', 'dist', 'index.html'),
+      ];
+      
+      let found = false;
+      for (const altPath of altPaths) {
+        console.log('Trying alternative path:', altPath);
+        if (fs.existsSync(altPath)) {
+          console.log('Found HTML at alternative path:', altPath);
+          mainWindow.loadFile(altPath).catch((err) => {
+            console.error('Failed to load from alternative path:', altPath, err);
+          });
+          found = true;
+          break;
+        }
+      }
+      
+      if (!found) {
+        dialog.showErrorBox(
+          '加载失败',
+          `无法找到 index.html 文件。\n尝试的路径：\n${htmlPath}\n${altPaths.join('\n')}`
+        );
+      }
+    }
   }
+  
+  // 监听页面加载错误
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    console.error('Page load failed:', {
+      errorCode,
+      errorDescription,
+      validatedURL,
+    });
+    
+    if (errorCode === -3) {
+      // -3 通常表示网络错误或文件未找到
+      console.error('File not found or network error');
+      dialog.showErrorBox(
+        '页面加载失败',
+        `无法加载页面：${errorDescription}\nURL: ${validatedURL}`
+      );
+    }
+  });
+  
+  // 监听控制台消息，帮助调试
+  mainWindow.webContents.on('console-message', (_event, level, message) => {
+    if (level >= 2) { // 2 = error, 3 = warning
+      console.log(`[Renderer ${level}]`, message);
+    }
+  });
 
   // 处理窗口关闭事件 - 最小化到托盘而不是关闭
   mainWindow.on('close', (event) => {

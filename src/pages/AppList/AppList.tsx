@@ -390,7 +390,7 @@ function AppList() {
   return (
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-        <Typography variant="h4">
+        <Typography variant="h4" sx={{ color: '#000', fontWeight: 700 }}>
           应用列表
         </Typography>
         <Box display="flex" gap={2} alignItems="center">
@@ -524,9 +524,19 @@ function AppList() {
           {viewMode === 'grid' ? (
         <Grid container spacing={2}>
           {filteredApps.map((app) => (
-            <Grid item xs={12} sm={6} md={4} key={app.id}>
-              <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 140 }}>
+            <Grid item xs={12} sm={6} md={4} lg={3} key={app.id}>
+              <Card
+                sx={{
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                  '&:hover': {
+                    transform: 'translateY(-8px)',
+                  },
+                }}
+              >
+                <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 140, p: 2.5 }}>
                   <Box display="flex" alignItems="flex-start" justifyContent="space-between" flex={1}>
                     <Box display="flex" flexDirection="column" flex={1} minWidth={0}>
                       <Tooltip title={app.name} arrow>

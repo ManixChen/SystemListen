@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { ThemeProvider, CssBaseline, Dialog, DialogTitle, DialogContent, DialogActions, Button, TextField } from '@mui/material';
-import { BrowserRouter } from 'react-router-dom';
+import { HashRouter } from 'react-router-dom';
 import { lightTheme, darkTheme } from './themes/theme';
 import AppRouter from './routes/AppRouter';
 import { useSettingsStore } from './stores/settingsStore';
@@ -233,9 +233,9 @@ function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <BrowserRouter>
+      <HashRouter>
         <AppRouter />
-      </BrowserRouter>
+      </HashRouter>
       {lockScreenData && (
         <LockScreen
           open={lockScreenOpen}

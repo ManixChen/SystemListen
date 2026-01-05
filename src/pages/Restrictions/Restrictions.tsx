@@ -29,6 +29,7 @@ import {
   TableHead,
   TableRow,
   Paper,
+  Autocomplete,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
@@ -259,7 +260,7 @@ function Restrictions() {
   return (
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h4">应用限制管理</Typography>
+        <Typography variant="h4" sx={{ color: '#000', fontWeight: 700 }}>应用限制管理</Typography>
         {hasPermission('edit') && (
           <Button
             variant="contained"
@@ -463,21 +464,25 @@ function Restrictions() {
           </FormControl>
 
           {formData.ruleType === 'app' ? (
-            <FormControl fullWidth sx={{ mt: 2 }}>
-              <InputLabel>选择应用</InputLabel>
-              <Select
-                value={formData.appId}
-                onChange={(e) => setFormData({ ...formData, appId: e.target.value })}
-                label="选择应用"
-                disabled={!!editingRule}
-              >
-                {apps.map((app) => (
-                  <MenuItem key={app.id} value={app.id}>
-                    {app.name}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+            <Autocomplete
+              fullWidth
+              options={apps}
+              getOptionLabel={(option) => option.name}
+              value={apps.find((app) => app.id === formData.appId) || null}
+              onChange={(_, newValue) => {
+                setFormData({ ...formData, appId: newValue?.id || '' });
+              }}
+              disabled={!!editingRule}
+              sx={{ mt: 2 }}
+              renderInput={(params) => (
+                <TextField {...params} label="选择应用" placeholder="搜索应用名称..." />
+              )}
+              filterOptions={(options, { inputValue }) => {
+                return options.filter((option) =>
+                  option.name.toLowerCase().includes(inputValue.toLowerCase())
+                );
+              }}
+            />
           ) : (
             <FormControl fullWidth sx={{ mt: 2 }}>
               <InputLabel>选择分类</InputLabel>
